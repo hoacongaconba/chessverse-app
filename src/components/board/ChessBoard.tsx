@@ -1,0 +1,392 @@
+'use client';
+
+import { useMemo, useRef, useState } from 'react';
+import { Chess, type PieceSymbol, type Square } from 'chess.js';
+import {
+  BOARD_THEMES,
+  arrowSvgLine,
+  coordsToSquare,
+  type BoardThemeKey,
+} from './board-geometry';
+import { PieceSvg } from './PieceSvg';
+import { PromotionModal } from './PromotionModal';
+import { getLegalTargets, isPromotionMove } from '@/lib/chess/rules';
+
+export interface BoardArrow {
+  from: Square;
+  to: Square;
+  color?: string;
+}
+
+interface ChessBoardProps {
+  fen: string;
+  orientation?: 'w' | 'b';
+  interactive?: boolean;
+  disabled?: boolean;
+  theme?: BoardThemeKey;
+  showCoordinates?: boolean;
+  lastMove?: { from: Square; to: Square } | null;
+  arrows?: BoardArrow[];
+  hintSquares?: Square[];
+  onMove?: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => boolean | void;
+  onSquareClick?: (square: Square) => void;
+  className?: string;
+}
+
+export function ChessBoard({
+  fen,
+  orientation = 'w',
+  interactive = true,
+  disabled = false,
+  theme = 'emerald',
+  showCoordinates = true,
+  lastMove = null,
+  arrows = [],
+  hintSquares = [],
+  onMove,
+  onSquareClick,
+  className = '',
+}: ChessBoardProps) {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square } | null>(null);
+  const [userArrows, setUserArrows] = useState<BoardArrow[]>([]);
+  const [rightDragStart, setRightDragStart] = useState<Square | null>(null);
+  const [dragState, setDragState] = useState<{
+    from: Square;
+    piece: { type: PieceSymbol; color: 'w' | 'b' };
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.emerald;
+
+  const { chess, boardMatrix, checkKingSquare } = useMemo(() => {
+    try {
+      const c = new Chess(fen);
+      let kingSq: Square | null = null;
+      if (c.inCheck()) {
+        const turn = c.turn();
+        const b = c.board();
+        for (let r = 0; r < 8; r++) {
+          for (let col = 0; col < 8; col++) {
+            const p = b[r][col];
+            if (p && p.type === 'k' && p.color === turn) {
+              kingSq = p.square;
+            }
+          }
+        }
+      }
+      return { chess: c, boardMatrix: c.board(), checkKingSquare: kingSq };
+    } catch {
+      const fallback = new Chess();
+      return { chess: fallback, boardMatrix: fallback.board(), checkKingSquare: null };
+    }
+  }, [fen]);
+
+  const legalTargets = useMemo(() => {
+    if (!selectedSquare || !interactive || disabled) return new Set<Square>();
+    return new Set(getLegalTargets(fen, selectedSquare));
+  }, [fen, selectedSquare, interactive, disabled]);
+
+  const attemptMove = (from: Square, to: Square) => {
+    if (!interactive || disabled || !onMove) return false;
+    if (isPromotionMove(fen, from, to)) {
+      setPendingPromotion({ from, to });
+      return true;
+    }
+    const ok = onMove(from, to);
+    setSelectedSquare(null);
+    setUserArrows([]);
+    return Boolean(ok);
+  };
+
+  const getSquareFromClientPoint = (clientX: number, clientY: number): Square | null => {
+    const el = boardRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    const col = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
+    const row = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
+    return coordsToSquare(row, col, orientation);
+  };
+
+  const handleSquareClick = (sq: Square) => {
+    setUserArrows([]);
+    if (onSquareClick) {
+      onSquareClick(sq);
+    }
+    if (!interactive || disabled) return;
+
+    if (selectedSquare) {
+      if (selectedSquare === sq) {
+        setSelectedSquare(null);
+        return;
+      }
+      if (legalTargets.has(sq)) {
+        attemptMove(selectedSquare, sq);
+        return;
+      }
+    }
+
+    const piece = chess.get(sq);
+    if (piece && piece.color === chess.turn()) {
+      setSelectedSquare(sq);
+    } else {
+      setSelectedSquare(null);
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent, sq: Square) => {
+    if (e.button === 2) {
+      setRightDragStart(sq);
+      return;
+    }
+    if (e.button !== 0 || !interactive || disabled || !onMove) return;
+
+    const piece = chess.get(sq);
+    if (piece && piece.color === chess.turn()) {
+      setSelectedSquare(sq);
+      const rect = boardRef.current?.getBoundingClientRect();
+      if (rect) {
+        setDragState({
+          from: sq,
+          piece: { type: piece.type, color: piece.color },
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+        });
+      }
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!dragState) return;
+    const rect = boardRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setDragState((prev) =>
+      prev ? { ...prev, x: e.clientX - rect.left, y: e.clientY - rect.top } : null,
+    );
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (e.button === 2 && rightDragStart) {
+      const target = getSquareFromClientPoint(e.clientX, e.clientY);
+      if (target && target !== rightDragStart) {
+        setUserArrows((prev) => {
+          const exists = prev.some((a) => a.from === rightDragStart && a.to === target);
+          if (exists) {
+            return prev.filter((a) => !(a.from === rightDragStart && a.to === target));
+          }
+          return [...prev, { from: rightDragStart, to: target, color: 'rgba(234, 179, 8, 0.85)' }];
+        });
+      }
+      setRightDragStart(null);
+      return;
+    }
+
+    if (!dragState) return;
+    const dropSquare = getSquareFromClientPoint(e.clientX, e.clientY);
+    const fromSq = dragState.from;
+    setDragState(null);
+
+    if (dropSquare && dropSquare !== fromSq) {
+      const targets = getLegalTargets(fen, fromSq);
+      if (targets.includes(dropSquare)) {
+        attemptMove(fromSq, dropSquare);
+      }
+    }
+  };
+
+  const combinedArrows = [...arrows, ...userArrows];
+  const hintSet = new Set(hintSquares);
+
+  return (
+    <div
+      ref={boardRef}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={() => setDragState(null)}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative aspect-square w-full select-none touch-none rounded-xl overflow-hidden border border-[var(--cv-border-strong)] shadow-[var(--cv-shadow)] ${className}`}
+      role="grid"
+      aria-label="Bàn cờ vua tương tác"
+    >
+      <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+        {Array.from({ length: 64 }, (_, idx) => {
+          const row = Math.floor(idx / 8);
+          const col = idx % 8;
+          const sq = coordsToSquare(row, col, orientation);
+          const matrixRow = orientation === 'w' ? row : 7 - row;
+          const matrixCol = orientation === 'w' ? col : 7 - col;
+          const piece = boardMatrix[matrixRow]?.[matrixCol] ?? null;
+
+          const isLight = (matrixRow + matrixCol) % 2 === 0;
+          const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
+          const isSelected = selectedSquare === sq;
+          const isLegalTarget = legalTargets.has(sq);
+          const isHint = hintSet.has(sq);
+          const isCheckedKing = checkKingSquare === sq;
+          const isDraggingSource = dragState?.from === sq;
+
+          let bg = isLight ? palette.light : palette.dark;
+          if (isLast) bg = isLight ? palette.lastMoveLight : palette.lastMoveDark;
+
+          return (
+            <button
+              key={sq}
+              type="button"
+              data-square={sq}
+              onClick={() => handleSquareClick(sq)}
+              onPointerDown={(e) => handlePointerDown(e, sq)}
+              style={{ backgroundColor: bg }}
+              className="relative w-full h-full flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cv-gold)] cursor-pointer"
+              aria-label={`Ô ${sq}${piece ? ` có quân ${piece.color === 'w' ? 'trắng' : 'đen'} ${piece.type}` : ''}`}
+            >
+              {isSelected && (
+                <span
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ backgroundColor: palette.selected }}
+                />
+              )}
+
+              {isHint && (
+                <span className="absolute inset-1 rounded-md border-[3px] border-sky-400 pointer-events-none" />
+              )}
+
+              {isCheckedKing && (
+                <span
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(239,68,68,0.85) 0%, rgba(239,68,68,0.4) 55%, transparent 78%)',
+                  }}
+                />
+              )}
+
+              {/* Legal target indicator */}
+              {isLegalTarget && !piece && (
+                <span className="w-[30%] h-[30%] rounded-full bg-black/22 pointer-events-none z-10" />
+              )}
+              {isLegalTarget && piece && (
+                <span className="absolute inset-[6%] rounded-full border-[4px] border-black/28 pointer-events-none z-10" />
+              )}
+
+              {/* Piece */}
+              {piece && !isDraggingSource && (
+                <div className="w-[86%] h-[86%] z-10 transition-transform duration-100">
+                  <PieceSvg type={piece.type} color={piece.color} />
+                </div>
+              )}
+
+              {/* Coordinates */}
+              {showCoordinates && col === 0 && (
+                <span
+                  className="absolute top-0.5 left-1 text-[10px] sm:text-[11px] font-mono font-bold leading-none pointer-events-none"
+                  style={{ color: isLight ? palette.coordLight : palette.coordDark }}
+                >
+                  {sq[1]}
+                </span>
+              )}
+              {showCoordinates && row === 7 && (
+                <span
+                  className="absolute bottom-0.5 right-1 text-[10px] sm:text-[11px] font-mono font-bold leading-none pointer-events-none"
+                  style={{ color: isLight ? palette.coordLight : palette.coordDark }}
+                >
+                  {sq[0]}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SVG Arrows Overlay */}
+      {combinedArrows.length > 0 && (
+        <svg
+          viewBox="0 0 800 800"
+          className="absolute inset-0 w-full h-full pointer-events-none z-20"
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              id="cv-arrow-emerald"
+              markerWidth="4"
+              markerHeight="4"
+              refX="2.4"
+              refY="2"
+              orient="auto"
+            >
+              <path d="M0,0 L4,2 L0,4 Z" fill="rgba(16, 185, 129, 0.88)" />
+            </marker>
+            <marker
+              id="cv-arrow-gold"
+              markerWidth="4"
+              markerHeight="4"
+              refX="2.4"
+              refY="2"
+              orient="auto"
+            >
+              <path d="M0,0 L4,2 L0,4 Z" fill="rgba(234, 179, 8, 0.88)" />
+            </marker>
+          </defs>
+          {combinedArrows.map((arrow, i) => {
+            const { x1, y1, x2, y2 } = arrowSvgLine(arrow.from, arrow.to, orientation);
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const len = Math.hypot(dx, dy) || 1;
+            const shorten = 22;
+            const tx = x2 - (dx / len) * shorten;
+            const ty = y2 - (dy / len) * shorten;
+            const isGold = arrow.color?.includes('234');
+
+            return (
+              <line
+                key={`${arrow.from}-${arrow.to}-${i}`}
+                x1={x1}
+                y1={y1}
+                x2={tx}
+                y2={ty}
+                stroke={arrow.color ?? 'rgba(16, 185, 129, 0.85)'}
+                strokeWidth="16"
+                strokeLinecap="round"
+                markerEnd={isGold ? 'url(#cv-arrow-gold)' : 'url(#cv-arrow-emerald)'}
+              />
+            );
+          })}
+        </svg>
+      )}
+
+      {/* Dragging ghost piece */}
+      {dragState && (
+        <div
+          className="absolute pointer-events-none z-30 w-[12.5%] h-[12.5%]"
+          style={{
+            left: dragState.x,
+            top: dragState.y,
+            transform: 'translate(-50%, -50%) scale(1.12)',
+          }}
+        >
+          <PieceSvg type={dragState.piece.type} color={dragState.piece.color} />
+        </div>
+      )}
+
+      {/* Promotion Picker */}
+      {pendingPromotion && (
+        <PromotionModal
+          color={chess.turn()}
+          onSelect={(piece) => {
+            onMove?.(pendingPromotion.from, pendingPromotion.to, piece);
+            setPendingPromotion(null);
+            setSelectedSquare(null);
+          }}
+          onCancel={() => {
+            setPendingPromotion(null);
+            setSelectedSquare(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
