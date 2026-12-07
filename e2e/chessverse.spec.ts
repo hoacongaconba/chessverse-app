@@ -1,0 +1,80 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('ChessVerse End-to-End Verification', () => {
+  test('Home hub renders live board, theme toggle works, and zero uncaught page errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Cờ Vua');
+    await expect(page.locator('[data-square="e2"]').first()).toBeVisible();
+
+    // Toggle theme dark -> light -> dark
+    const toggle = page.getByRole('button', { name: /Chuyển sang giao diện/i });
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('Play vs Stockfish Bot: makes legal move e2->e4 and receives bot reply', async ({ page }) => {
+    await page.goto('/play');
+    await expect(page.getByRole('heading', { name: /Chơi Cờ Vua/i })).toBeVisible();
+
+    await page.locator('[data-square="e2"]').click();
+    await page.locator('[data-square="e4"]').click();
+
+    // Player move e4 recorded, then bot replies (move count becomes 2)
+    await expect(page.getByText('Biên bản nước đi (2)')).toBeVisible({ timeout: 12_000 });
+  });
+
+  test('Puzzles, Learn, Analysis (incl. invalid FEN error handling), Openings, Masters, News, Watch', async ({ page }) => {
+    // Puzzles
+    await page.goto('/puzzles');
+    await expect(page.getByRole('heading', { name: /Giải Đố Chiến Thuật/i })).toBeVisible();
+    await page.getByRole('button', { name: /Puzzle Rush 3 Phút/i }).click();
+    await expect(page.getByText(/Sinh tồn 3 phút/i)).toBeVisible();
+
+    // Learn + complete interactive Castling lesson
+    await page.goto('/learn');
+    await expect(page.getByRole('heading', { name: /Học Cờ Tương Tác/i })).toBeVisible();
+    await page.locator('[data-square="e1"]').click();
+    await page.locator('[data-square="g1"]').click();
+    await expect(page.getByText(/Hoàn thành bài học/i)).toBeVisible();
+
+    // Analysis + invalid FEN safety check
+    await page.goto('/analysis');
+    await expect(page.getByRole('heading', { name: /Bàn Cờ Phân Tích Stockfish/i })).toBeVisible();
+    await page.locator('#cv-fen-input').fill('invalid-fen-123');
+    await page.getByRole('button', { name: 'Nạp FEN' }).click();
+    await expect(page.getByRole('alert')).toContainText(/FEN không hợp lệ/i);
+
+    // Openings, Masters, News, Watch
+    await page.goto('/openings');
+    await expect(page.getByRole('heading', { name: /Thư Viện Khai Cuộc/i })).toBeVisible();
+
+    await page.goto('/masters');
+    await expect(page.getByRole('heading', { name: /Kho Ván Đấu Đại Kiện Tướng/i })).toBeVisible();
+    await expect(page.getByText(/Lê Quang Liêm/i).first()).toBeVisible();
+
+    await page.goto('/news');
+    await expect(page.getByRole('heading', { name: /Tin Tức Cờ Vua/i })).toBeVisible();
+
+    await page.goto('/watch');
+    await expect(page.getByRole('heading', { name: /Trực Tiếp Lichess TV/i })).toBeVisible();
+  });
+
+  test('AI Coach drawer responds in Vietnamese & 1-click Demo Login works', async ({ page }) => {
+    await page.goto('/play');
+    await page.getByRole('button', { name: /Mở Huấn luyện viên AI Cờ Vua/i }).click();
+    await page.getByRole('button', { name: /Gợi ý nước đi tốt nhất lúc này/i }).click();
+    await expect(page.getByText(/Nước đề xuất:/i)).toBeVisible({ timeout: 10_000 });
+
+    await page.goto('/login');
+    await page.getByRole('button', { name: /Đăng nhập Demo 1 chạm/i }).click();
+    await expect(page).toHaveURL(/\/account/);
+    await expect(page.getByText(/Kỳ Thủ Demo/i)).toBeVisible();
+  });
+});
