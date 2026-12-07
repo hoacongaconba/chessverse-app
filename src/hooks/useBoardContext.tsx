@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { DEFAULT_POSITION } from 'chess.js';
 
 export interface ActiveBoardContextState {
@@ -29,18 +29,36 @@ const BoardContext = createContext<BoardContextValue>({
   setBoardState: () => {},
 });
 
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function BoardContextProvider({ children }: { children: React.ReactNode }) {
   const [boardState, setRawState] = useState<ActiveBoardContextState>(initialState);
 
-  const setBoardState = (next: Partial<ActiveBoardContextState>) => {
-    setRawState((prev) => ({ ...prev, ...next }));
-  };
+  const setBoardState = useCallback((next: Partial<ActiveBoardContextState>) => {
+    setRawState((prev) => {
+      const merged: ActiveBoardContextState = { ...prev, ...next };
+      if (
+        merged.fen === prev.fen &&
+        merged.lastEvalCp === prev.lastEvalCp &&
+        merged.bestMoveUci === prev.bestMoveUci &&
+        merged.pageLabel === prev.pageLabel &&
+        arraysEqual(merged.movesSan, prev.movesSan)
+      ) {
+        return prev;
+      }
+      return merged;
+    });
+  }, []);
 
-  return (
-    <BoardContext.Provider value={{ boardState, setBoardState }}>
-      {children}
-    </BoardContext.Provider>
-  );
+  const value = useMemo(() => ({ boardState, setBoardState }), [boardState, setBoardState]);
+
+  return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }
 
 export function useBoardContext() {

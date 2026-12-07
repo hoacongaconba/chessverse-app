@@ -24,10 +24,14 @@ export interface SafeUser {
 }
 
 function getSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    'chessverse-local-dev-secret-change-in-production-32chars'
-  );
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 32) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET must be configured with at least 32 characters in production');
+  }
+  return 'chessverse-local-dev-secret-change-in-production-32chars';
 }
 
 export function hashPassword(password: string): string {

@@ -1,4 +1,4 @@
-import type { Square } from 'chess.js';
+import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
 
 export type BoardThemeKey = 'emerald' | 'obsidian' | 'walnut' | 'arctic';
 
@@ -87,4 +87,42 @@ export function arrowSvgLine(
     x2: b.col * 100 + 50,
     y2: b.row * 100 + 50,
   };
+}
+
+export interface ParsedBoardPosition {
+  chess: Chess | null;
+  boardMatrix: Array<Array<{ square: Square; type: PieceSymbol; color: Color } | null>>;
+  checkKingSquare: Square | null;
+}
+
+export function parseBoardPosition(fen: string): ParsedBoardPosition {
+  const placement = fen.trim().split(' ')[0];
+  // Support pure empty board (e.g. Coordinate Trainer) without failing missing-king validation
+  if (placement === '8/8/8/8/8/8/8/8') {
+    return {
+      chess: null,
+      boardMatrix: Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null)),
+      checkKingSquare: null,
+    };
+  }
+  try {
+    const c = new Chess(fen);
+    let kingSq: Square | null = null;
+    if (c.inCheck()) {
+      const turn = c.turn();
+      const b = c.board();
+      for (let r = 0; r < 8; r++) {
+        for (let col = 0; col < 8; col++) {
+          const p = b[r][col];
+          if (p && p.type === 'k' && p.color === turn) {
+            kingSq = p.square;
+          }
+        }
+      }
+    }
+    return { chess: c, boardMatrix: c.board(), checkKingSquare: kingSq };
+  } catch {
+    const fallback = new Chess();
+    return { chess: fallback, boardMatrix: fallback.board(), checkKingSquare: null };
+  }
 }

@@ -19,12 +19,12 @@ interface LichessDailyPayload {
 }
 
 export async function GET() {
-  const data = await serverCache.getOrFetch(
-    'chess:daily-puzzle',
-    30 * 60_000,
-    60 * 60_000,
-    async () => {
-      try {
+  try {
+    const data = await serverCache.getOrFetch(
+      'chess:daily-puzzle',
+      30 * 60_000,
+      60 * 60_000,
+      async () => {
         const res = await fetchWithTimeout('https://lichess.org/api/puzzle/daily', {
           timeoutMs: 6000,
           headers: { Accept: 'application/json' },
@@ -35,7 +35,6 @@ export async function GET() {
           throw new Error('Malformed Lichess daily puzzle');
         }
 
-        // Replay PGN up to initialPly + 1 (Lichess daily puzzle starts right after opponent's blunder)
         const fullGame = new Chess();
         fullGame.loadPgn(json.game.pgn);
         const history = fullGame.history({ verbose: true });
@@ -46,7 +45,6 @@ export async function GET() {
         }
         const fen = replay.fen();
 
-        // Verify solution is legal from this FEN
         const verify = new Chess(fen);
         for (const uci of json.puzzle.solution) {
           const ok = verify.move({
@@ -72,18 +70,21 @@ export async function GET() {
             explanationVi: `Câu đố thực chiến Lichess (Elo ${json.puzzle.rating}) — đã xác thực hoàn toàn theo luật cờ vua chuẩn.`,
           },
         };
-      } catch {
-        const dayIndex = new Date().getDate() % CURATED_PUZZLES.length;
-        return {
-          live: false,
-          source: 'ChessVerse Archive',
-          puzzle: CURATED_PUZZLES[dayIndex],
-        };
-      }
-    },
-  );
+      },
+    );
 
-  return NextResponse.json(data, {
-    headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' },
-  });
+    return NextResponse.json(data, {
+      headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' },
+    });
+  } catch {
+    const dayIndex = new Date().getDate() % CURATED_PUZZLES.length;
+    return NextResponse.json(
+      {
+        live: false,
+        source: 'ChessVerse Archive',
+        puzzle: CURATED_PUZZLES[dayIndex],
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 }

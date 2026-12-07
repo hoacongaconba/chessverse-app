@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChessEngineController } from '@/lib/engine/stockfish-controller';
 import type { BotProfile, EngineEval } from '@/lib/engine/types';
 
@@ -19,26 +19,29 @@ export function useChessEngine() {
     };
   }, []);
 
-  const getBotMove = async (fen: string, bot: BotProfile): Promise<EngineEval> => {
+  const getBotMove = useCallback(async (fen: string, bot: BotProfile): Promise<EngineEval> => {
     if (!controllerRef.current) {
       controllerRef.current = new ChessEngineController();
     }
     return controllerRef.current.getBotMove(fen, bot);
-  };
+  }, []);
 
-  const analyze = async (
-    fen: string,
-    options?: { depth?: number; multipv?: number; onUpdate?: (lines: EngineEval[]) => void },
-  ): Promise<EngineEval[]> => {
-    if (!controllerRef.current) {
-      controllerRef.current = new ChessEngineController();
-    }
-    return controllerRef.current.analyze(fen, options);
-  };
+  const analyze = useCallback(
+    async (
+      fen: string,
+      options?: { depth?: number; multipv?: number; onUpdate?: (lines: EngineEval[]) => void },
+    ): Promise<EngineEval[]> => {
+      if (!controllerRef.current) {
+        controllerRef.current = new ChessEngineController();
+      }
+      return controllerRef.current.analyze(fen, options);
+    },
+    [],
+  );
 
-  const stop = () => {
+  const stop = useCallback(() => {
     controllerRef.current?.stop();
-  };
+  }, []);
 
   return { engineReady, getBotMove, analyze, stop };
 }

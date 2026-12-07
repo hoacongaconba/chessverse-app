@@ -9,6 +9,10 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const fen = searchParams.get('fen')?.trim() || '';
 
+  if (!fen) {
+    return NextResponse.json({ error: 'Thiếu tham số FEN.' }, { status: 400 });
+  }
+
   const checked = safeCreateGame(fen);
   if (!checked.ok) {
     return NextResponse.json({ error: checked.error }, { status: 400 });
@@ -24,12 +28,12 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const result = await serverCache.getOrFetch(
-    `chess:tablebase:${fen}`,
-    60 * 60_000,
-    24 * 60 * 60_000,
-    async () => {
-      try {
+  try {
+    const result = await serverCache.getOrFetch(
+      `chess:tablebase:${fen}`,
+      60 * 60_000,
+      24 * 60 * 60_000,
+      async () => {
         const formattedFen = fen.replace(/ /g, '_');
         const url = `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(formattedFen)}`;
         const res = await fetchWithTimeout(url, {
@@ -57,16 +61,18 @@ export async function GET(request: NextRequest) {
           dtz: data.dtz ?? null,
           moves: (data.moves ?? []).slice(0, 8),
         };
-      } catch {
-        return {
-          available: false,
-          pieces,
-          reason: 'Tạm thời không kết nối được máy chủ Syzygy Tablebase (đang offline hoặc giới hạn tần suất).',
-          moves: [],
-        };
-      }
-    },
-  );
-
-  return NextResponse.json(result);
+      },
+    );
+    return NextResponse.json(result);
+  } catch {
+    return NextResponse.json(
+      {
+        available: false,
+        pieces,
+        reason: 'Tạm thời không kết nối được máy chủ Syzygy Tablebase (đang offline hoặc giới hạn tần suất).',
+        moves: [],
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 }

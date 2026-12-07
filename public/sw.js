@@ -50,6 +50,12 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(request).then((m) => m || caches.match('/offline.html'))),
+      .catch(() =>
+        caches.match(request).then((m) => {
+          if (m) return m;
+          if (request.mode === 'navigate') return caches.match('/offline.html');
+          return new Response('', { status: 503 });
+        }),
+      ),
   );
 });

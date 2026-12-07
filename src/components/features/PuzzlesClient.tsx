@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { PieceSymbol, Square } from 'chess.js';
 import {
@@ -90,19 +90,46 @@ export function PuzzlesClient() {
     setStatus('playing');
   };
 
+  const activeTabRef = useRef<PuzzleTab>('daily');
+  const rushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rushScoreRef = useRef(0);
+
   useEffect(() => {
+    activeTabRef.current = tab;
+    if (tab !== 'rush' && rushTimerRef.current) {
+      clearTimeout(rushTimerRef.current);
+      rushTimerRef.current = null;
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    rushScoreRef.current = rushScore;
+  }, [rushScore]);
+
+  useEffect(() => {
+    return () => {
+      if (rushTimerRef.current) clearTimeout(rushTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     void fetch('/api/chess/daily-puzzle')
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { source?: string; puzzle?: ChessPuzzleItem } | null) => {
-        if (d?.puzzle) {
-          setDailyPuzzle(d.puzzle);
-          setDailySource(d.source || 'Lichess Daily');
+        if (cancelled || !d?.puzzle) return;
+        setDailyPuzzle(d.puzzle);
+        setDailySource(d.source || 'Lichess Daily');
+        if (activeTabRef.current === 'daily') {
           loadPuzzle(d.puzzle);
         }
       })
       .catch(() => {
-        setDailySource('ChessVerse Archive');
+        if (!cancelled) setDailySource('ChessVerse Archive');
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -113,21 +140,26 @@ export function PuzzlesClient() {
     });
   }, [currentFen, activePuzzle.title, setBoardState]);
 
-  // Rush countdown timer
+  // Rush countdown timer (stable 1s interval — never resets on score changes)
   useEffect(() => {
     if (!rushActive) return;
     const timer = setInterval(() => {
-      setRushSeconds((s) => {
-        if (s <= 1) {
-          setRushActive(false);
-          pushToast(`Hết giờ Puzzle Rush! Bạn giải đúng ${rushScore} câu.`, 'info');
-          return 0;
-        }
-        return s - 1;
-      });
+      setRushSeconds((s) => Math.max(0, s - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [rushActive, rushScore, pushToast]);
+  }, [rushActive]);
+
+  useEffect(() => {
+    if (!rushActive || rushSeconds > 0) return;
+    setRushActive(false);
+    if (rushTimerRef.current) {
+      clearTimeout(rushTimerRef.current);
+      rushTimerRef.current = null;
+    }
+    const finalScore = rushScoreRef.current;
+    updateBestScores({ puzzleRushBest: finalScore });
+    pushToast(`Hết giờ Puzzle Rush! Bạn giải đúng ${finalScore} câu.`, 'info');
+  }, [rushActive, rushSeconds, pushToast, updateBestScores]);
 
   const startRush = () => {
     setTab('rush');
@@ -176,7 +208,10 @@ export function PuzzlesClient() {
         } else {
           const nextIdx = (rushQueueIdx + 1) % rushOrder.length;
           setRushQueueIdx(nextIdx);
-          setTimeout(() => loadPuzzle(rushOrder[nextIdx]), 450);
+          if (rushTimerRef.current) clearTimeout(rushTimerRef.current);
+          rushTimerRef.current = setTimeout(() => {
+            if (activeTabRef.current === 'rush') loadPuzzle(rushOrder[nextIdx]);
+          }, 450);
         }
       }
       return false;
@@ -208,7 +243,10 @@ export function PuzzlesClient() {
         }
         const nextIdx = (rushQueueIdx + 1) % rushOrder.length;
         setRushQueueIdx(nextIdx);
-        setTimeout(() => loadPuzzle(rushOrder[nextIdx]), 420);
+        if (rushTimerRef.current) clearTimeout(rushTimerRef.current);
+        rushTimerRef.current = setTimeout(() => {
+          if (activeTabRef.current === 'rush') loadPuzzle(rushOrder[nextIdx]);
+        }, 420);
       } else {
         pushToast('Chính xác! Bạn đã giải xong câu đố.', 'success');
       }

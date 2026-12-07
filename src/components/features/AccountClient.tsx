@@ -45,6 +45,11 @@ interface AccountStatsPayload {
     puzzleRushBest: number;
     coordBest: number;
   };
+  preferences?: {
+    boardTheme?: BoardThemeKey;
+    soundEnabled?: boolean;
+    showCoordinates?: boolean;
+  };
   games: DbGame[];
 }
 
@@ -67,6 +72,25 @@ export function AccountClient() {
     if (res.ok) {
       const json = (await res.json()) as AccountStatsPayload;
       setDbData(json);
+      if (json.preferences) {
+        updateBoardPrefs({
+          boardTheme: json.preferences.boardTheme,
+          soundEnabled: json.preferences.soundEnabled,
+          showCoordinates: json.preferences.showCoordinates,
+        });
+      }
+    }
+  };
+
+  const persistBoardPrefs = (patch: { boardTheme?: BoardThemeKey; soundEnabled?: boolean; showCoordinates?: boolean }) => {
+    updateBoardPrefs(patch);
+    if (user) {
+      void fetch('/api/account/preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(patch),
+      }).catch(() => {});
     }
   };
 
@@ -269,7 +293,7 @@ export function AccountClient() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => updateBoardPrefs({ boardTheme: key })}
+                  onClick={() => persistBoardPrefs({ boardTheme: key })}
                   className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 cursor-pointer ${
                     progress.boardTheme === key
                       ? 'bg-[var(--cv-emerald-soft)] border-[var(--cv-emerald)] font-semibold'
@@ -298,14 +322,14 @@ export function AccountClient() {
             </button>
             <button
               type="button"
-              onClick={() => updateBoardPrefs({ soundEnabled: !progress.soundEnabled })}
+              onClick={() => persistBoardPrefs({ soundEnabled: !progress.soundEnabled })}
               className="cv-btn-secondary px-3.5 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer"
             >
               Âm thanh cờ: {progress.soundEnabled ? 'BẬT' : 'TẮT'}
             </button>
             <button
               type="button"
-              onClick={() => updateBoardPrefs({ showCoordinates: !progress.showCoordinates })}
+              onClick={() => persistBoardPrefs({ showCoordinates: !progress.showCoordinates })}
               className="cv-btn-secondary px-3.5 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer"
             >
               Tọa độ ô cờ: {progress.showCoordinates ? 'HIỆN' : 'ẨN'}

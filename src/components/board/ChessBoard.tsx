@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
-import { Chess, type PieceSymbol, type Square } from 'chess.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PieceSymbol, Square } from 'chess.js';
 import {
   BOARD_THEMES,
   arrowSvgLine,
   coordsToSquare,
+  parseBoardPosition,
   type BoardThemeKey,
 } from './board-geometry';
 import { PieceSvg } from './PieceSvg';
@@ -52,6 +53,17 @@ export function ChessBoard({
   const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square } | null>(null);
   const [userArrows, setUserArrows] = useState<BoardArrow[]>([]);
   const [rightDragStart, setRightDragStart] = useState<Square | null>(null);
+
+  // Separate pointer drag from click-to-move (only activates drag after >5px movement)
+  const pointerCandidateRef = useRef<{
+    from: Square;
+    piece: { type: PieceSymbol; color: 'w' | 'b' };
+    startX: number;
+    startY: number;
+    pointerId: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
   const [dragState, setDragState] = useState<{
     from: Square;
     piece: { type: PieceSymbol; color: 'w' | 'b' };
@@ -59,38 +71,25 @@ export function ChessBoard({
     y: number;
   } | null>(null);
 
+  // Reset stale selection/promotion when position or interactivity changes
+  useEffect(() => {
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setDragState(null);
+    pointerCandidateRef.current = null;
+  }, [fen, interactive, disabled]);
+
   const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.emerald;
 
-  const { chess, boardMatrix, checkKingSquare } = useMemo(() => {
-    try {
-      const c = new Chess(fen);
-      let kingSq: Square | null = null;
-      if (c.inCheck()) {
-        const turn = c.turn();
-        const b = c.board();
-        for (let r = 0; r < 8; r++) {
-          for (let col = 0; col < 8; col++) {
-            const p = b[r][col];
-            if (p && p.type === 'k' && p.color === turn) {
-              kingSq = p.square;
-            }
-          }
-        }
-      }
-      return { chess: c, boardMatrix: c.board(), checkKingSquare: kingSq };
-    } catch {
-      const fallback = new Chess();
-      return { chess: fallback, boardMatrix: fallback.board(), checkKingSquare: null };
-    }
-  }, [fen]);
+  const { chess, boardMatrix, checkKingSquare } = useMemo(() => parseBoardPosition(fen), [fen]);
 
   const legalTargets = useMemo(() => {
-    if (!selectedSquare || !interactive || disabled) return new Set<Square>();
+    if (!selectedSquare || !interactive || disabled || !chess) return new Set<Square>();
     return new Set(getLegalTargets(fen, selectedSquare));
-  }, [fen, selectedSquare, interactive, disabled]);
+  }, [fen, selectedSquare, interactive, disabled, chess]);
 
   const attemptMove = (from: Square, to: Square) => {
-    if (!interactive || disabled || !onMove) return false;
+    if (!interactive || disabled || !onMove || !chess) return false;
     if (isPromotionMove(fen, from, to)) {
       setPendingPromotion({ from, to });
       return true;
@@ -114,11 +113,15 @@ export function ChessBoard({
   };
 
   const handleSquareClick = (sq: Square) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     setUserArrows([]);
     if (onSquareClick) {
       onSquareClick(sq);
     }
-    if (!interactive || disabled) return;
+    if (!interactive || disabled || !chess) return;
 
     if (selectedSquare) {
       if (selectedSquare === sq) {
@@ -144,27 +147,44 @@ export function ChessBoard({
       setRightDragStart(sq);
       return;
     }
-    if (e.button !== 0 || !interactive || disabled || !onMove) return;
+    if (e.button !== 0 || !interactive || disabled || !onMove || !chess) return;
 
     const piece = chess.get(sq);
     if (piece && piece.color === chess.turn()) {
-      setSelectedSquare(sq);
-      const rect = boardRef.current?.getBoundingClientRect();
-      if (rect) {
-        setDragState({
-          from: sq,
-          piece: { type: piece.type, color: piece.color },
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-        });
-      }
+      pointerCandidateRef.current = {
+        from: sq,
+        piece: { type: piece.type, color: piece.color },
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId,
+      };
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragState) return;
+    const candidate = pointerCandidateRef.current;
+    if (!candidate && !dragState) return;
     const rect = boardRef.current?.getBoundingClientRect();
     if (!rect) return;
+
+    if (!dragState && candidate) {
+      const dist = Math.hypot(e.clientX - candidate.startX, e.clientY - candidate.startY);
+      if (dist < 6) return;
+      try {
+        boardRef.current?.setPointerCapture(candidate.pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+      setSelectedSquare(candidate.from);
+      setDragState({
+        from: candidate.from,
+        piece: candidate.piece,
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      });
+      return;
+    }
+
     setDragState((prev) =>
       prev ? { ...prev, x: e.clientX - rect.left, y: e.clientY - rect.top } : null,
     );
@@ -186,7 +206,20 @@ export function ChessBoard({
       return;
     }
 
+    const candidate = pointerCandidateRef.current;
+    pointerCandidateRef.current = null;
+    if (candidate) {
+      try {
+        if (boardRef.current?.hasPointerCapture(candidate.pointerId)) {
+          boardRef.current.releasePointerCapture(candidate.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     if (!dragState) return;
+    suppressNextClickRef.current = true;
     const dropSquare = getSquareFromClientPoint(e.clientX, e.clientY);
     const fromSq = dragState.from;
     setDragState(null);
@@ -207,10 +240,13 @@ export function ChessBoard({
       ref={boardRef}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerLeave={() => setDragState(null)}
+      onPointerCancel={() => {
+        pointerCandidateRef.current = null;
+        setDragState(null);
+      }}
       onContextMenu={(e) => e.preventDefault()}
       className={`relative aspect-square w-full select-none touch-none rounded-xl overflow-hidden border border-[var(--cv-border-strong)] shadow-[var(--cv-shadow)] ${className}`}
-      role="grid"
+      role="region"
       aria-label="Bàn cờ vua tương tác"
     >
       <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
@@ -265,7 +301,6 @@ export function ChessBoard({
                 />
               )}
 
-              {/* Legal target indicator */}
               {isLegalTarget && !piece && (
                 <span className="w-[30%] h-[30%] rounded-full bg-black/22 pointer-events-none z-10" />
               )}
@@ -273,14 +308,12 @@ export function ChessBoard({
                 <span className="absolute inset-[6%] rounded-full border-[4px] border-black/28 pointer-events-none z-10" />
               )}
 
-              {/* Piece */}
               {piece && !isDraggingSource && (
                 <div className="w-[86%] h-[86%] z-10 transition-transform duration-100">
                   <PieceSvg type={piece.type} color={piece.color} />
                 </div>
               )}
 
-              {/* Coordinates */}
               {showCoordinates && col === 0 && (
                 <span
                   className="absolute top-0.5 left-1 text-[10px] sm:text-[11px] font-mono font-bold leading-none pointer-events-none"
@@ -302,7 +335,6 @@ export function ChessBoard({
         })}
       </div>
 
-      {/* SVG Arrows Overlay */}
       {combinedArrows.length > 0 && (
         <svg
           viewBox="0 0 800 800"
@@ -310,24 +342,10 @@ export function ChessBoard({
           aria-hidden="true"
         >
           <defs>
-            <marker
-              id="cv-arrow-emerald"
-              markerWidth="4"
-              markerHeight="4"
-              refX="2.4"
-              refY="2"
-              orient="auto"
-            >
+            <marker id="cv-arrow-emerald" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
               <path d="M0,0 L4,2 L0,4 Z" fill="rgba(16, 185, 129, 0.88)" />
             </marker>
-            <marker
-              id="cv-arrow-gold"
-              markerWidth="4"
-              markerHeight="4"
-              refX="2.4"
-              refY="2"
-              orient="auto"
-            >
+            <marker id="cv-arrow-gold" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
               <path d="M0,0 L4,2 L0,4 Z" fill="rgba(234, 179, 8, 0.88)" />
             </marker>
           </defs>
@@ -358,7 +376,6 @@ export function ChessBoard({
         </svg>
       )}
 
-      {/* Dragging ghost piece */}
       {dragState && (
         <div
           className="absolute pointer-events-none z-30 w-[12.5%] h-[12.5%]"
@@ -372,8 +389,7 @@ export function ChessBoard({
         </div>
       )}
 
-      {/* Promotion Picker */}
-      {pendingPromotion && (
+      {pendingPromotion && chess && (
         <PromotionModal
           color={chess.turn()}
           onSelect={(piece) => {

@@ -112,13 +112,13 @@ body {
 }
 
 .cv-btn-primary {
-  background-color: var(--cv-emerald);
+  background-color: #047857;
   color: #ffffff;
   font-weight: 600;
   transition: background-color 140ms ease, transform 140ms ease;
 }
 .cv-btn-primary:hover:not(:disabled) {
-  background-color: var(--cv-emerald-strong);
+  background-color: #065f46;
 }
 .cv-btn-primary:active:not(:disabled) {
   transform: scale(0.985);

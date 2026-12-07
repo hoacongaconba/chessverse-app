@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import {
   GraduationCap,
@@ -69,29 +69,34 @@ export function LearnClient() {
     });
   }, [fen, activeLesson.title, setBoardState]);
 
+  const coordScoreRef = useRef(0);
+  useEffect(() => {
+    coordScoreRef.current = coordScore;
+  }, [coordScore]);
+
   useEffect(() => {
     if (!coordRunning) return;
     const timer = setInterval(() => {
-      setCoordTime((t) => {
-        if (t <= 1) {
-          setCoordRunning(false);
-          updateBestScores({ coordBest: coordScore });
-          if (user) {
-            void fetch('/api/account/preferences', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ coordBest: coordScore }),
-            }).catch(() => {});
-          }
-          pushToast(`Hết giờ! Bạn đọc chính xác ${coordScore} ô cờ trong 30 giây.`, 'success');
-          return 0;
-        }
-        return t - 1;
-      });
+      setCoordTime((t) => Math.max(0, t - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [coordRunning, coordScore, pushToast, updateBestScores, user]);
+  }, [coordRunning]);
+
+  useEffect(() => {
+    if (!coordRunning || coordTime > 0) return;
+    setCoordRunning(false);
+    const finalScore = coordScoreRef.current;
+    updateBestScores({ coordBest: finalScore });
+    if (user) {
+      void fetch('/api/account/preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ coordBest: finalScore }),
+      }).catch(() => {});
+    }
+    pushToast(`Hết giờ! Bạn đọc chính xác ${finalScore} ô cờ trong 30 giây.`, 'success');
+  }, [coordRunning, coordTime, pushToast, updateBestScores, user]);
 
   const currentStep = activeLesson.steps[stepIdx] ?? activeLesson.steps[0];
 

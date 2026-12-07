@@ -52,7 +52,7 @@ function formatClock(seconds: number): string {
 export function PlayClient() {
   const searchParams = useSearchParams();
   const { pushToast } = useToast();
-  const { user } = useAuth();
+  const { user, refresh: refreshAuth } = useAuth();
   const { progress, recordGame, updateBoardPrefs } = useLocalProgress();
   const { getBotMove, stop: stopEngine } = useChessEngine();
   const { setBoardState } = useBoardContext();
@@ -116,8 +116,9 @@ export function PlayClient() {
           ? 'win'
           : 'loss';
 
-    const eloDelta = outcome === 'win' ? 14 : outcome === 'loss' ? -10 : 2;
-    const eloAfter = Math.max(400, (user?.eloRating ?? progress.eloRating) + eloDelta);
+    const baseElo = user?.eloRating ?? progress.eloRating;
+    const eloDelta = mode === 'bot' ? (outcome === 'win' ? 14 : outcome === 'loss' ? -10 : 2) : 0;
+    const eloAfter = Math.max(400, baseElo + eloDelta);
     const clientRefId = `game-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     const payload = {
@@ -144,7 +145,11 @@ export function PlayClient() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(payload),
-      }).catch(() => {});
+      })
+        .then((r) => {
+          if (r.ok) void refreshAuth();
+        })
+        .catch(() => {});
     }
   }, [
     finalOutcome,
@@ -161,33 +166,31 @@ export function PlayClient() {
     selectedBot.name,
     timeControl.id,
     user,
+    refreshAuth,
   ]);
 
-  // Clock countdown
+  // Clock countdown (pure state decrement; timeout outcome handled in dedicated effect)
   useEffect(() => {
     if (!gameStarted || finalOutcome || timeControl.initialSec === 0) return;
     const turn = game.turn();
     const timer = setInterval(() => {
       if (turn === 'w') {
-        setWhiteTime((t) => {
-          if (t <= 1) {
-            setManualOutcome({ result: '0-1', reasonVi: 'Trắng hết giờ — Đen thắng' });
-            return 0;
-          }
-          return t - 1;
-        });
+        setWhiteTime((t) => Math.max(0, t - 1));
       } else {
-        setBlackTime((t) => {
-          if (t <= 1) {
-            setManualOutcome({ result: '1-0', reasonVi: 'Đen hết giờ — Trắng thắng' });
-            return 0;
-          }
-          return t - 1;
-        });
+        setBlackTime((t) => Math.max(0, t - 1));
       }
     }, 1000);
     return () => clearInterval(timer);
   }, [gameStarted, finalOutcome, timeControl.initialSec, fen, game]);
+
+  useEffect(() => {
+    if (!gameStarted || finalOutcome || timeControl.initialSec === 0) return;
+    if (whiteTime === 0) {
+      setManualOutcome({ result: '0-1', reasonVi: 'Trắng hết giờ — Đen thắng' });
+    } else if (blackTime === 0) {
+      setManualOutcome({ result: '1-0', reasonVi: 'Đen hết giờ — Trắng thắng' });
+    }
+  }, [gameStarted, finalOutcome, timeControl.initialSec, whiteTime, blackTime]);
 
   const playSoundForMove = useCallback(
     (m: Move, nextChess: Chess) => {

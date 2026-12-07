@@ -9,7 +9,6 @@ test.describe('ChessVerse End-to-End Verification', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Cờ Vua');
     await expect(page.locator('[data-square="e2"]').first()).toBeVisible();
 
-    // Toggle theme dark -> light -> dark
     const toggle = page.getByRole('button', { name: /Chuyển sang giao diện/i });
     await toggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -19,37 +18,43 @@ test.describe('ChessVerse End-to-End Verification', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Play vs Stockfish Bot: makes legal move e2->e4 and receives bot reply', async ({ page }) => {
+  test('Play vs Stockfish Bot: makes legal click move e2->e4 and receives bot reply', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
     await page.goto('/play');
     await expect(page.getByRole('heading', { name: /Chơi Cờ Vua/i })).toBeVisible();
 
     await page.locator('[data-square="e2"]').click();
     await page.locator('[data-square="e4"]').click();
 
-    // Player move e4 recorded, then bot replies (move count becomes 2)
     await expect(page.getByText('Biên bản nước đi (2)')).toBeVisible({ timeout: 12_000 });
+    expect(errors).toEqual([]);
   });
 
-  test('Puzzles, Learn, Analysis (incl. invalid FEN error handling), Openings, Masters, News, Watch', async ({ page }) => {
+  test('Puzzles, Learn (incl. empty Coordinate Trainer), Analysis (invalid FEN), Openings, Masters, News, Watch', async ({ page }) => {
     // Puzzles
     await page.goto('/puzzles');
     await expect(page.getByRole('heading', { name: /Giải Đố Chiến Thuật/i })).toBeVisible();
     await page.getByRole('button', { name: /Puzzle Rush 3 Phút/i }).click();
     await expect(page.getByText(/Sinh tồn 3 phút/i)).toBeVisible();
 
-    // Learn + complete interactive Castling lesson
+    // Learn + complete interactive Castling lesson + verify empty Coordinate Trainer
     await page.goto('/learn');
     await expect(page.getByRole('heading', { name: /Học Cờ Tương Tác/i })).toBeVisible();
     await page.locator('[data-square="e1"]').click();
     await page.locator('[data-square="g1"]').click();
     await expect(page.getByText(/Hoàn thành bài học/i)).toBeVisible();
 
+    await page.getByRole('button', { name: /Luyện đọc tọa độ/i }).click();
+    await expect(page.locator('[data-square="e1"] svg')).toHaveCount(0);
+
     // Analysis + invalid FEN safety check
     await page.goto('/analysis');
     await expect(page.getByRole('heading', { name: /Bàn Cờ Phân Tích Stockfish/i })).toBeVisible();
     await page.locator('#cv-fen-input').fill('invalid-fen-123');
     await page.getByRole('button', { name: 'Nạp FEN' }).click();
-    await expect(page.getByRole('alert')).toContainText(/FEN không hợp lệ/i);
+    await expect(page.getByRole('alert').filter({ hasText: /FEN không hợp lệ/i })).toBeVisible();
 
     // Openings, Masters, News, Watch
     await page.goto('/openings');
@@ -75,6 +80,6 @@ test.describe('ChessVerse End-to-End Verification', () => {
     await page.goto('/login');
     await page.getByRole('button', { name: /Đăng nhập Demo 1 chạm/i }).click();
     await expect(page).toHaveURL(/\/account/);
-    await expect(page.getByText(/Kỳ Thủ Demo/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Hồ sơ: Kỳ Thủ Demo/i })).toBeVisible();
   });
 });

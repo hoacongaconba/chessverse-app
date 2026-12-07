@@ -12,12 +12,12 @@ export async function GET(request: NextRequest) {
   const perfRaw = (searchParams.get('perf') || 'blitz').toLowerCase();
   const perf = VALID_PERFS.has(perfRaw) ? perfRaw : 'blitz';
 
-  const data = await serverCache.getOrFetch(
-    `chess:leaderboard:${perf}`,
-    10 * 60_000,
-    30 * 60_000,
-    async () => {
-      try {
+  try {
+    const data = await serverCache.getOrFetch(
+      `chess:leaderboard:${perf}`,
+      10 * 60_000,
+      30 * 60_000,
+      async () => {
         const res = await fetchWithTimeout(`https://lichess.org/api/player/top/25/${perf}`, {
           timeoutMs: 6000,
           headers: { Accept: 'application/json' },
@@ -43,18 +43,21 @@ export async function GET(request: NextRequest) {
 
         if (players.length === 0) throw new Error('Empty leaderboard');
         return { live: true, perf, players, updatedAt: new Date().toISOString() };
-      } catch {
-        return {
-          live: false,
-          perf,
-          players: FALLBACK_LEADERBOARD[perf] ?? FALLBACK_LEADERBOARD.blitz,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-    },
-  );
+      },
+    );
 
-  return NextResponse.json(data, {
-    headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=1800' },
-  });
+    return NextResponse.json(data, {
+      headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=1800' },
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        live: false,
+        perf,
+        players: FALLBACK_LEADERBOARD[perf] ?? FALLBACK_LEADERBOARD.blitz,
+        updatedAt: new Date().toISOString(),
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 }

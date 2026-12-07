@@ -37,6 +37,14 @@ export class ChessEngineController {
   private initPromise: Promise<boolean> | null = null;
   private searchSeq = 0;
   private currentListeners = new Set<(line: string) => void>();
+  private activeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private clearActiveTimer(): void {
+    if (this.activeTimer !== null) {
+      clearTimeout(this.activeTimer);
+      this.activeTimer = null;
+    }
+  }
 
   async init(): Promise<boolean> {
     if (this.ready && this.worker) return true;
@@ -57,6 +65,8 @@ export class ChessEngineController {
         const worker = new Worker(manifest.workerFile);
         this.worker = worker;
 
+        let resolveInit: ((ok: boolean) => void) | null = null;
+
         worker.onmessage = (event: MessageEvent<string>) => {
           const line = typeof event.data === 'string' ? event.data : String(event.data ?? '');
           for (const listener of this.currentListeners) {
@@ -66,14 +76,18 @@ export class ChessEngineController {
 
         worker.onerror = () => {
           this.failed = true;
+          resolveInit?.(false);
+          resolveInit = null;
           this.terminate();
         };
 
         const ok = await new Promise<boolean>((resolve) => {
+          resolveInit = resolve;
           const timer = setTimeout(() => {
             this.currentListeners.delete(onLine);
+            resolveInit = null;
             resolve(false);
-          }, 5000);
+          }, 4500);
 
           const onLine = (line: string) => {
             if (line.includes('uciok')) {
@@ -81,6 +95,7 @@ export class ChessEngineController {
             } else if (line.includes('readyok')) {
               clearTimeout(timer);
               this.currentListeners.delete(onLine);
+              resolveInit = null;
               resolve(true);
             }
           };
@@ -109,6 +124,7 @@ export class ChessEngineController {
 
   stop(): void {
     this.searchSeq++;
+    this.clearActiveTimer();
     this.currentListeners.clear();
     if (this.worker && this.ready) {
       this.worker.postMessage('stop');
@@ -117,6 +133,7 @@ export class ChessEngineController {
 
   terminate(): void {
     this.searchSeq++;
+    this.clearActiveTimer();
     this.currentListeners.clear();
     if (this.worker) {
       try {
@@ -133,6 +150,7 @@ export class ChessEngineController {
 
   async getBotMove(fen: string, bot: BotProfile): Promise<EngineEval> {
     const seq = ++this.searchSeq;
+    this.clearActiveTimer();
     const turn = (fen.split(' ')[1] === 'b' ? 'b' : 'w') as 'w' | 'b';
     const hasStockfish = await this.init();
 
@@ -149,33 +167,42 @@ export class ChessEngineController {
 
     return new Promise<EngineEval>((resolve) => {
       let latestEval: EngineEval | null = null;
-      const timeout = setTimeout(() => {
+      let armed = false;
+
+      const done = (value: EngineEval) => {
+        this.clearActiveTimer();
         this.currentListeners.delete(onLine);
-        resolve(
-          latestEval ??
-            findBestMoveFallback(fen, { depth: 2, skillLevel: bot.skillLevel }),
-        );
+        resolve(value);
+      };
+
+      this.activeTimer = setTimeout(() => {
+        done(latestEval ?? findBestMoveFallback(fen, { depth: 2, skillLevel: bot.skillLevel }));
       }, Math.max(2500, bot.moveTimeMs + 2000));
 
       const onLine = (line: string) => {
         if (seq !== this.searchSeq) {
-          clearTimeout(timeout);
-          this.currentListeners.delete(onLine);
-          resolve(latestEval ?? findBestMoveFallback(fen, { depth: 1, skillLevel: bot.skillLevel }));
+          done(latestEval ?? findBestMoveFallback(fen, { depth: 1, skillLevel: bot.skillLevel }));
           return;
         }
+        // Ignore stale bestmove output from prior stop() until engine signals readyok
+        if (!armed) {
+          if (line.includes('readyok')) {
+            armed = true;
+            this.worker?.postMessage(`go depth ${bot.depth} movetime ${bot.moveTimeMs}`);
+          }
+          return;
+        }
+
         const parsed = parseUciInfoLine(line, turn);
         if (parsed) latestEval = parsed;
 
         if (line.startsWith('bestmove ')) {
-          clearTimeout(timeout);
-          this.currentListeners.delete(onLine);
           const bestMove = line.split(/\s+/)[1] ?? '';
           if (!bestMove || bestMove === '(none)') {
-            resolve(findBestMoveFallback(fen, { depth: 2, skillLevel: bot.skillLevel }));
+            done(findBestMoveFallback(fen, { depth: 2, skillLevel: bot.skillLevel }));
             return;
           }
-          resolve({
+          done({
             depth: latestEval?.depth ?? bot.depth,
             scoreCp: latestEval?.scoreCp ?? 0,
             mate: latestEval?.mate ?? null,
@@ -187,12 +214,13 @@ export class ChessEngineController {
         }
       };
 
+      this.currentListeners.clear();
       this.currentListeners.add(onLine);
       this.worker!.postMessage('stop');
       this.worker!.postMessage('setoption name MultiPV value 1');
       this.worker!.postMessage(`setoption name Skill Level value ${bot.skillLevel}`);
       this.worker!.postMessage(`position fen ${fen}`);
-      this.worker!.postMessage(`go depth ${bot.depth} movetime ${bot.moveTimeMs}`);
+      this.worker!.postMessage('isready');
     });
   }
 
@@ -205,6 +233,7 @@ export class ChessEngineController {
     } = {},
   ): Promise<EngineEval[]> {
     const seq = ++this.searchSeq;
+    this.clearActiveTimer();
     const depth = Math.max(6, Math.min(20, options.depth ?? 15));
     const multipv = Math.max(1, Math.min(3, options.multipv ?? 3));
     const turn = (fen.split(' ')[1] === 'b' ? 'b' : 'w') as 'w' | 'b';
@@ -221,10 +250,15 @@ export class ChessEngineController {
 
     return new Promise<EngineEval[]>((resolve) => {
       const byPv = new Map<number, EngineEval>();
+      let armed = false;
 
       const finish = () => {
-        clearTimeout(timeout);
+        this.clearActiveTimer();
         this.currentListeners.delete(onLine);
+        if (seq !== this.searchSeq) {
+          resolve([]);
+          return;
+        }
         const sorted = Array.from(byPv.values()).sort((a, b) => a.multipv - b.multipv);
         if (sorted.length === 0) {
           const fb = findBestMoveFallback(fen, { depth: 2, skillLevel: 20 });
@@ -236,13 +270,20 @@ export class ChessEngineController {
         resolve(sorted);
       };
 
-      const timeout = setTimeout(finish, 9000);
+      this.activeTimer = setTimeout(finish, 9000);
 
       const onLine = (line: string) => {
         if (seq !== this.searchSeq) {
-          clearTimeout(timeout);
+          this.clearActiveTimer();
           this.currentListeners.delete(onLine);
           resolve([]);
+          return;
+        }
+        if (!armed) {
+          if (line.includes('readyok')) {
+            armed = true;
+            this.worker?.postMessage(`go depth ${depth}`);
+          }
           return;
         }
         const parsed = parseUciInfoLine(line, turn);
@@ -256,12 +297,13 @@ export class ChessEngineController {
         }
       };
 
+      this.currentListeners.clear();
       this.currentListeners.add(onLine);
       this.worker!.postMessage('stop');
       this.worker!.postMessage('setoption name Skill Level value 20');
       this.worker!.postMessage(`setoption name MultiPV value ${multipv}`);
       this.worker!.postMessage(`position fen ${fen}`);
-      this.worker!.postMessage(`go depth ${depth}`);
+      this.worker!.postMessage('isready');
     });
   }
 }
