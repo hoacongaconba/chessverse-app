@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-be-vietnam), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --cv-bg: #070b0a;
+  --cv-bg-accent: radial-gradient(ellipse 80% 45% at 50% -8%, rgba(16, 185, 129, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 92% 10%, rgba(234, 179, 8, 0.08), transparent 72%);
+  --cv-surface: #0e1513;
+  --cv-surface-2: #15201d;
+  --cv-surface-3: #1b2a26;
+  --cv-border: rgba(210, 232, 224, 0.12);
+  --cv-border-strong: rgba(210, 232, 224, 0.24);
+  --cv-ink: #eef5f2;
+  --cv-ink-secondary: #c5d8d0;
+  --cv-ink-muted: #93afa5;
+  --cv-emerald: #10b981;
+  --cv-emerald-strong: #059669;
+  --cv-emerald-soft: rgba(16, 185, 129, 0.14);
+  --cv-gold: #eab308;
+  --cv-gold-soft: rgba(234, 179, 8, 0.16);
+  --cv-danger: #ef4444;
+  --cv-danger-soft: rgba(239, 68, 68, 0.16);
+  --cv-info: #38bdf8;
+  --cv-info-soft: rgba(56, 189, 248, 0.15);
+  --cv-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.55);
+  --cv-scrim: rgba(3, 7, 6, 0.72);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --cv-bg: #f6f7f4;
+  --cv-bg-accent: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(5, 150, 105, 0.08), transparent 70%),
+    radial-gradient(ellipse 45% 35% at 95% 8%, rgba(180, 83, 9, 0.06), transparent 70%);
+  --cv-surface: #ffffff;
+  --cv-surface-2: #edf2ef;
+  --cv-surface-3: #e0eae4;
+  --cv-border: rgba(16, 32, 26, 0.12);
+  --cv-border-strong: rgba(16, 32, 26, 0.24);
+  --cv-ink: #10201a;
+  --cv-ink-secondary: #264238;
+  --cv-ink-muted: #466157;
+  --cv-emerald: #059669;
+  --cv-emerald-strong: #047857;
+  --cv-emerald-soft: rgba(5, 150, 105, 0.12);
+  --cv-gold: #b45309;
+  --cv-gold-soft: rgba(180, 83, 9, 0.12);
+  --cv-danger: #dc2626;
+  --cv-danger-soft: rgba(220, 38, 38, 0.12);
+  --cv-info: #0284c7;
+  --cv-info-soft: rgba(2, 132, 199, 0.12);
+  --cv-shadow: 0 10px 28px -12px rgba(16, 32, 26, 0.16);
+  --cv-scrim: rgba(10, 20, 16, 0.55);
+}
+
+html {
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background-color: var(--cv-bg);
+  background-image: var(--cv-bg-accent);
+  background-repeat: no-repeat;
+  color: var(--cv-ink);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  caret-color: var(--cv-emerald);
+}
+
+::selection {
+  background: var(--cv-emerald);
+  color: #ffffff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cv-emerald);
+  outline-offset: 2px;
+}
+
+/* Custom themed scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--cv-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--cv-border-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--cv-emerald);
+}
+
+/* Surface helpers */
+.cv-panel {
+  background-color: var(--cv-surface);
+  border: 1px solid var(--cv-border);
+  box-shadow: var(--cv-shadow);
+}
+
+.cv-panel-subtle {
+  background-color: var(--cv-surface-2);
+  border: 1px solid var(--cv-border);
+}
+
+.cv-btn-primary {
+  background-color: var(--cv-emerald);
+  color: #ffffff;
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+.cv-btn-primary:hover:not(:disabled) {
+  background-color: var(--cv-emerald-strong);
+}
+.cv-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.cv-btn-secondary {
+  background-color: var(--cv-surface-2);
+  color: var(--cv-ink);
+  border: 1px solid var(--cv-border);
+  font-weight: 500;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.cv-btn-secondary:hover:not(:disabled) {
+  background-color: var(--cv-surface-3);
+  border-color: var(--cv-border-strong);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Virtualization for long lists (light RAM) */
+.card-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: 160px;
+}
+
+/* Safe area helpers for mobile PWA / Capacitor */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

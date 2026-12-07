@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("USER")
+  eloRating    Int      @default(1200)
+  puzzleRating Int      @default(1200)
+  streakDays   Int      @default(0)
+  lastActiveAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  games       GameRecord[]
+  puzzles     PuzzleProgress[]
+  lessons     LessonProgress[]
+  preferences UserPreference?
+
+  @@map("users")
+}
+
+model GameRecord {
+  id           String   @id @default(cuid())
+  userId       String
+  clientRefId  String?
+  mode         String   // "bot" | "local" | "analysis"
+  opponentName String
+  opponentElo  Int      @default(1200)
+  playerColor  String   @default("w") // "w" | "b"
+  result       String   // "1-0" | "0-1" | "1/2-1/2"
+  outcome      String   // "win" | "loss" | "draw"
+  timeControl  String   @default("10+0")
+  openingName  String   @default("Standard")
+  movesCount   Int      @default(0)
+  pgn          String
+  finalFen     String
+  accuracy     Float?
+  eloAfter     Int      @default(1200)
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientRefId])
+  @@index([userId, createdAt])
+  @@map("game_records")
+}
+
+model PuzzleProgress {
+  id         String   @id @default(cuid())
+  userId     String
+  puzzleId   String
+  solved     Boolean  @default(false)
+  attempts   Int      @default(1)
+  rating     Int      @default(1200)
+  theme      String   @default("tactics")
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, puzzleId])
+  @@index([userId])
+  @@map("puzzle_progress")
+}
+
+model LessonProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  lessonId    String
+  completed   Boolean  @default(false)
+  stepsDone   Int      @default(0)
+  totalSteps  Int      @default(1)
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+  @@map("lesson_progress")
+}
+
+model UserPreference {
+  id              String  @id @default(cuid())
+  userId          String  @unique
+  themeMode       String  @default("dark") // "dark" | "light"
+  boardTheme      String  @default("emerald") // "emerald" | "obsidian" | "walnut" | "arctic"
+  soundEnabled    Boolean @default(true)
+  showCoordinates Boolean @default(true)
+  puzzleRushBest  Int     @default(0)
+  coordBest       Int     @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}

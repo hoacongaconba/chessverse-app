@@ -1,0 +1,44 @@
+{
+  "name": "chessverse-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "node scripts/copy-stockfish.mjs && next build",
+    "vercel-build": "node scripts/copy-stockfish.mjs && prisma generate --schema=prisma/schema.postgres.prisma && prisma db push --schema=prisma/schema.postgres.prisma --accept-data-loss && next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "cap:sync": "npx cap sync",
+    "postinstall": "node scripts/copy-stockfish.mjs || true"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.1.0",
+    "@prisma/client": "^6.6.0",
+    "chess.js": "^1.2.0",
+    "lucide-react": "^0.503.0",
+    "next": "^15.3.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "stockfish": "^17.1.0",
+    "zod": "^3.24.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.1.0",
+    "@playwright/test": "^1.52.0",
+    "@tailwindcss/postcss": "^4.1.4",
+    "@types/node": "^22.15.2",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "prisma": "^6.6.0",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  }
+}
