@@ -2,6 +2,11 @@
 
 **ChessVerse** is a full-stack chess platform built with **Next.js 15 (App Router, React 19)**, **TypeScript**, **Tailwind CSS v4**, **chess.js**, **Stockfish 17 Single-Threaded Lite WASM**, **Prisma**, **PWA**, and **Capacitor**.
 
+## Documentation & Specifications
+- **Full Architecture & Design Specification (v2.0):** [`docs/ARCHITECTURE_AND_DESIGN_SPEC.md`](docs/ARCHITECTURE_AND_DESIGN_SPEC.md)
+- **Complete Directory & File Tree:** [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)
+- **Visual Design System:** [`DESIGN.md`](DESIGN.md)
+
 ## Core Features
 - **Play (`/play`):** 8 distinct AI bots (450–2850 Elo) powered by local Stockfish WASM + resilient TypeScript fallback engine, Pass & Play 2-player mode, tournament clocks, hints, undo, PGN export, and 1-click post-game Stockfish analysis.
 - **Online PvP Rooms (`/rooms` & `/rooms/[code]`):** Create 6-character shareable rooms (Standard or Chess960), live clock & optimistic-lock move sync compatible with Vercel Serverless, plus Spectator mode.
