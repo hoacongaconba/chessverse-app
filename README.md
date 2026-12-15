@@ -4,6 +4,9 @@
 
 ## Core Features
 - **Play (`/play`):** 8 distinct AI bots (450–2850 Elo) powered by local Stockfish WASM + resilient TypeScript fallback engine, Pass & Play 2-player mode, tournament clocks, hints, undo, PGN export, and 1-click post-game Stockfish analysis.
+- **Online PvP Rooms (`/rooms` & `/rooms/[code]`):** Create 6-character shareable rooms (Standard or Chess960), live clock & optimistic-lock move sync compatible with Vercel Serverless, plus Spectator mode.
+- **Chess960 / Fischer Random (`/chess960`):** Exact FIDE Scharnagl generator covering all 960 legal starting positions (`#0–#959`), playable against 8 Stockfish bots, 2P local, or Online PvP rooms.
+- **Swiss Tournaments (`/tournaments`):** Create 4–32 player FIDE-style Swiss tournaments (mix of humans & bots) with rematch-avoiding pairings, color balancing, Bye rotation, Buchholz & Sonneborn-Berger tiebreaks, and live in-page tournament boards.
 - **Puzzles (`/puzzles`):** Live Lichess Daily Puzzle (`/api/chess/daily-puzzle`), 24 verified tactical puzzles with theme/Elo filtering & sorting, and 3-minute **Puzzle Rush** survival mode.
 - **Interactive Learning (`/learn`):** 5 playable curriculum modules (Rules, Checkmates, Tactics, Openings, Endgames) + 30-second **Coordinate Trainer**.
 - **Analysis & Reference (`/analysis`, `/openings`, `/masters`):** Real-time Stockfish Eval Bar & Top-3 MultiPV lines, automatic **Syzygy Endgame Tablebase** (≤ 7 pieces), PGN/FEN import/export, ECO A00–E99 Opening Explorer, and 10 iconic GM games (including **Lê Quang Liêm vs Magnus Carlsen**).
@@ -29,12 +32,14 @@ npm run test:e2e
 ```
 
 ## Deploy to Vercel + Neon PostgreSQL
-1. Set `DATABASE_URL` (Neon PostgreSQL) and `SESSION_SECRET` (≥ 32 chars) in Vercel Environment Variables.
-2. Override Build Command to `npm run vercel-build` (uses `prisma/schema.postgres.prisma` automatically).
+1. Connect this repository to Vercel.
+2. Add Environment Variables:
+   - `DATABASE_URL` — Neon PostgreSQL connection string (`postgresql://...`)
+   - `SESSION_SECRET` — Random secret string (`>= 32` characters)
+3. Set Build Command to `npm run vercel-build` (automatically builds against `prisma/schema.postgres.prisma` and pushes tables to Neon).
 
 ## Mobile Packaging with Capacitor
 ```bash
-# Point Capacitor to your deployed Vercel URL (or local LAN dev URL)
 CAPACITOR_SERVER_URL=https://your-chessverse.vercel.app npx cap add android
 CAPACITOR_SERVER_URL=https://your-chessverse.vercel.app npm run cap:sync
 ```

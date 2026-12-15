@@ -102,3 +102,86 @@ model UserPreference {
 
   @@map("user_preferences")
 }
+
+model OnlineRoom {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  variant     String    @default("standard")
+  chess960Id  Int?
+  startFen    String
+  fen         String
+  pgn         String    @default("")
+  timeControl String    @default("10+0")
+  initialMs   Int       @default(600000)
+  incMs       Int       @default(0)
+  whiteName   String
+  blackName   String?
+  whiteToken  String
+  blackToken  String?
+  whiteMs     Int       @default(600000)
+  blackMs     Int       @default(600000)
+  lastMoveAt  DateTime?
+  status      String    @default("waiting")
+  result      String    @default("*")
+  reasonVi    String    @default("")
+  version     Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, updatedAt])
+  @@map("online_rooms")
+}
+
+model Tournament {
+  id           String             @id @default(cuid())
+  name         String
+  variant      String             @default("standard")
+  timeControl  String             @default("10+0")
+  totalRounds  Int                @default(5)
+  currentRound Int                @default(0)
+  status       String             @default("active")
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  players TournamentPlayer[]
+  matches TournamentMatch[]
+
+  @@index([createdAt])
+  @@map("tournaments")
+}
+
+model TournamentPlayer {
+  id            String     @id @default(cuid())
+  tournamentId  String
+  name          String
+  elo           Int        @default(1200)
+  isBot         Boolean    @default(false)
+  botId         String?
+  score         Float      @default(0)
+  buchholz      Float      @default(0)
+  sb            Float      @default(0)
+  hadBye        Boolean    @default(false)
+  colorsHistory String     @default("")
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId])
+  @@map("tournament_players")
+}
+
+model TournamentMatch {
+  id            String     @id @default(cuid())
+  tournamentId  String
+  round         Int
+  boardNumber   Int
+  whitePlayerId String
+  blackPlayerId String?
+  result        String     @default("*")
+  pgn           String     @default("")
+  isBye         Boolean    @default(false)
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, round])
+  @@map("tournament_matches")
+}

@@ -13,6 +13,9 @@ import {
   Newspaper,
   Tv,
   User,
+  Users,
+  Shuffle,
+  Trophy,
   X,
 } from 'lucide-react';
 import { BOT_PROFILES } from '@/data/bots';
@@ -27,6 +30,9 @@ interface SearchEntry {
 
 const STATIC_ENTRIES: SearchEntry[] = [
   { title: 'Chơi cờ với Stockfish & 2 người', subtitle: 'Đấu 8 Bot từ 450–2850 Elo hoặc Pass & Play', href: '/play', category: 'Chức năng', icon: Swords },
+  { title: 'Phòng Đấu PvP Online theo mã mời', subtitle: 'Tạo phòng 6 ký tự, gửi link cho bạn bè, hỗ trợ Cờ 960 & Khán giả', href: '/rooms', category: 'Trực tuyến', icon: Users },
+  { title: 'Cờ 960 (Fischer Random Chess)', subtitle: 'Đủ 960 thế cờ chuẩn FIDE Scharnagl (#0–#959) đấu Bot hoặc PvP', href: '/chess960', category: 'Biến thể', icon: Shuffle },
+  { title: 'Giải Đấu Swiss chuẩn FIDE', subtitle: 'Tạo giải 4–32 kỳ thủ, ghép cặp tự động, Buchholz & đấu trực tiếp', href: '/tournaments', category: 'Giải đấu', icon: Trophy },
   { title: 'Giải đố chiến thuật & Puzzle Rush', subtitle: 'Daily Puzzle Lichess thật, 24+ bài theo chủ đề, Sinh tồn 3 phút', href: '/puzzles', category: 'Chức năng', icon: Puzzle },
   { title: 'Học cờ tương tác & Luyện tọa độ', subtitle: '5 chuyên đề thực hành trên bàn cờ + Coordinate Trainer', href: '/learn', category: 'Chức năng', icon: GraduationCap },
   { title: 'Bàn cờ phân tích Stockfish & Tablebase', subtitle: 'Eval Bar, Top 3 nước đi, nhập/xuất PGN & FEN, tàn cuộc ≤ 7 quân', href: '/analysis', category: 'Chức năng', icon: Cpu },

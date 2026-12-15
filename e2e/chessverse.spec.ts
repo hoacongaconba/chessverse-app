@@ -82,4 +82,26 @@ test.describe('ChessVerse End-to-End Verification', () => {
     await expect(page).toHaveURL(/\/account/);
     await expect(page.getByRole('heading', { name: /Hồ sơ: Kỳ Thủ Demo/i })).toBeVisible();
   });
+
+  test('Online PvP Rooms, Chess960 (#0..#959), and Swiss Tournament creation work end-to-end', async ({ page }) => {
+    // Chess960
+    await page.goto('/chess960');
+    await expect(page.getByRole('heading', { name: /Cờ 960/i })).toBeVisible();
+    await page.getByRole('button', { name: '#518 (Chuẩn)' }).click();
+    await expect(page.getByText(/Thế cờ SP-#518/i)).toBeVisible();
+
+    // Online PvP Room creation
+    await page.goto('/rooms');
+    await expect(page.getByRole('heading', { name: /Phòng Đấu PvP Online/i })).toBeVisible();
+    await page.locator('#room-player-name').fill('Kỳ thủ E2E');
+    await page.getByRole('button', { name: /Tạo phòng & Lấy link mời/i }).click();
+    await expect(page).toHaveURL(/\/rooms\/[A-Z0-9]{6}/);
+    await expect(page.getByRole('button', { name: /Sao chép link mời/i })).toBeVisible();
+
+    // Swiss Tournament creation & Round 1 pairing
+    await page.goto('/tournaments');
+    await expect(page.getByRole('heading', { name: /Quản Lý & Thi Đấu Giải Swiss/i })).toBeVisible();
+    await page.getByRole('button', { name: /Khởi tạo Giải Đấu Swiss/i }).click();
+    await expect(page.getByText(/Lịch thi đấu Vòng 1/i)).toBeVisible({ timeout: 10_000 });
+  });
 });

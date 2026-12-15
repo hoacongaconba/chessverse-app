@@ -16,6 +16,8 @@ import {
   Flame,
   Trophy,
   Sparkles,
+  Users,
+  Shuffle,
 } from 'lucide-react';
 import { ChessBoard } from '@/components/board/ChessBoard';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -73,6 +75,24 @@ const QUICK_TOOLS = [
     title: 'Ván Đấu Đại Kiện Tướng',
     desc: 'Carlsen, Kasparov, Fischer, Tal, Lê Quang Liêm — xem lại và phân tích từng nước.',
     icon: Crown,
+  },
+  {
+    href: '/rooms',
+    title: 'Phòng Đấu PvP Online',
+    desc: 'Tạo phòng mã 6 ký tự, chia sẻ link mời bạn bè đánh trực tuyến kèm đồng hồ cờ.',
+    icon: Users,
+  },
+  {
+    href: '/chess960',
+    title: 'Cờ 960 (Fischer Random)',
+    desc: 'Quay ngẫu nhiên 960 thế cờ chuẩn FIDE Scharnagl (#0–#959) đấu Stockfish hoặc PvP.',
+    icon: Shuffle,
+  },
+  {
+    href: '/tournaments',
+    title: 'Giải Đấu Swiss FIDE',
+    desc: 'Tổ chức giải 4–32 kỳ thủ, ghép cặp tự động, tính Buchholz/SB và đấu trực tiếp.',
+    icon: Trophy,
   },
 ];
 

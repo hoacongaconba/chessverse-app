@@ -12,19 +12,25 @@ import {
   Newspaper,
   Tv,
   User,
+  Users,
+  Shuffle,
+  Trophy,
 } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { CommandSearch } from './CommandSearch';
 
 const NAV_LINKS = [
   { href: '/play', label: 'Chơi', icon: Swords },
+  { href: '/rooms', label: 'PvP', icon: Users },
+  { href: '/chess960', label: 'Cờ 960', icon: Shuffle },
+  { href: '/tournaments', label: 'Swiss', icon: Trophy },
   { href: '/puzzles', label: 'Giải đố', icon: Puzzle },
-  { href: '/learn', label: 'Học cờ', icon: GraduationCap },
+  { href: '/learn', label: 'Học', icon: GraduationCap },
   { href: '/analysis', label: 'Phân tích', icon: Cpu },
   { href: '/openings', label: 'Khai cuộc', icon: BookOpen },
-  { href: '/masters', label: 'Đại kiện tướng', icon: Crown },
-  { href: '/news', label: 'Tin tức', icon: Newspaper },
-  { href: '/watch', label: 'Trực tiếp', icon: Tv },
+  { href: '/masters', label: 'GM', icon: Crown },
+  { href: '/news', label: 'Tin', icon: Newspaper },
+  { href: '/watch', label: 'TV', icon: Tv },
 ];
 
 export function Navbar({ userName }: { userName?: string | null }) {
