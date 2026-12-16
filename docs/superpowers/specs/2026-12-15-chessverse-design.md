@@ -104,128 +104,212 @@ Mọi dữ liệu hiển thị đều là **100% dữ liệu thật, hợp pháp
 D:\Projects\chessverse-app\
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                                    # CI xanh 100% trên SQLite (prisma generate/push, tsc, vitest, next build)
+│       └── ci.yml                                             # CI xanh 100% trên SQLite (prisma generate/push, tsc, vitest, next build)
 ├── docs/
-│   ├── ARCHITECTURE_AND_DESIGN_SPEC.md               # Kiến trúc hệ thống, sơ đồ Mermaid, 10 trụ cột & bảng 26 API
-│   ├── PROJECT_STRUCTURE.md                          # Tài liệu cây thư mục & quy ước tổ chức mã nguồn
-│   ├── deployment.md                                 # Hướng dẫn deploy Vercel + Neon + build Capacitor Android/iOS
-│   ├── git-workflow.md                               # Quy ước Conventional Commits & quy trình kiểm chứng trước push
+│   ├── ARCHITECTURE_AND_DESIGN_SPEC.md                        # Kiến trúc hệ thống, sơ đồ Mermaid, 10 trụ cột & bảng 26 API
+│   ├── PROJECT_STRUCTURE.md                                   # Cây thư mục đầy đủ & quy ước tổ chức mã nguồn
+│   ├── deployment.md                                          # Hướng dẫn deploy Vercel + Neon + build Capacitor Android/iOS
+│   ├── git-workflow.md                                        # Quy ước Conventional Commits & quy trình kiểm chứng trước push
 │   └── superpowers/
 │       ├── specs/
-│       │   ├── 2026-12-07-chessverse-design.md       # Bản thiết kế giai đoạn 1 (đã qua Builder Check)
-│       │   └── 2026-12-15-chessverse-design.md       # Bản đặc tả thiết kế hoàn chỉnh v2.0 (gồm PvP, Cờ 960, Swiss)
+│       │   ├── 2026-12-07-chessverse-design.md                # Bản thiết kế giai đoạn 1 (có Builder Check)
+│       │   └── 2026-12-15-chessverse-design.md                # Bản thiết kế hoàn chỉnh v2.0 (gồm PvP, Cờ 960, Swiss)
 │       └── plans/
-│           └── 2026-12-07-chessverse-implementation-plan.md # Kế hoạch triển khai 10 task TDD
+│           └── 2026-12-07-chessverse-implementation-plan.md   # Kế hoạch triển khai chi tiết 10 task TDD
 ├── prisma/
-│   ├── schema.prisma                                 # SQLite (9 models) cho Local Dev & GitHub Actions CI
-│   ├── schema.postgres.prisma                        # PostgreSQL (binaryTargets rhel-openssl-3.0.x) cho Vercel + Neon
-│   └── seed.ts                                       # Seed tài khoản demo@chessverse.local + 2 ván mẫu
+│   ├── schema.prisma                                          # SQLite (9 models) cho Local Dev & GitHub Actions CI
+│   ├── schema.postgres.prisma                                 # PostgreSQL (binaryTargets rhel-openssl-3.0.x) cho Vercel + Neon
+│   └── seed.ts                                                # Seed tài khoản demo@chessverse.local + 2 ván đấu mẫu
 ├── public/
 │   ├── icons/
-│   │   ├── icon-192.svg                              # Icon app PWA vector sắc nét 192x192
-│   │   └── icon-512.svg                              # Icon app PWA độ phân giải cao 512x512
-│   ├── manifest.webmanifest                          # Cấu hình PWA cài ra màn hình chính (standalone)
-│   ├── offline.html                                  # Trang dự phòng khi mất mạng (chỉ dùng cho request.mode === 'navigate')
-│   ├── sw.js                                         # Service Worker (cache-first Stockfish WASM, network-first navigation, bỏ qua /api/)
-│   └── engine/                                       # (Tự sinh khi install/build) Stockfish 17 Lite Single-Thread JS + WASM
+│   │   ├── icon-192.svg                                       # Icon app PWA vector sắc nét 192x192
+│   │   └── icon-512.svg                                       # Icon app PWA độ phân giải cao 512x512
+│   ├── engine/                                                # (Tự sinh lúc postinstall/build) Stockfish 17 Lite Single-Thread JS + WASM
+│   ├── manifest.webmanifest                                   # Cấu hình PWA cài ra màn hình chính (standalone, shortcuts)
+│   ├── offline.html                                           # Trang dự phòng khi mất mạng (chỉ dùng cho request.mode === 'navigate')
+│   └── sw.js                                                  # Service Worker (cache-first Stockfish WASM, network-first navigation, bỏ qua /api/)
 ├── scripts/
-│   └── copy-stockfish.mjs                            # Copy tài sản Stockfish 17 Lite Single-Thread vào public/engine/
+│   └── copy-stockfish.mjs                                     # Tự động copy tài sản Stockfish 17 Lite Single-Thread vào public/engine/
 ├── src/
 │   ├── app/
-│   │   ├── globals.css                               # Design tokens (--cv-*), Dark/Light mode, contrast WCAG AA, safe-area
-│   │   ├── layout.tsx                                # RootLayout: Be Vietnam Pro + JetBrains Mono, PWA metadata, AppShell
-│   │   ├── page.tsx                                  # Trang chủ All-in-One Hub (/)
+│   │   ├── globals.css                                        # Design tokens (--cv-*), Dark/Light mode, contrast WCAG AA, safe-area
+│   │   ├── icon.svg                                           # Favicon Vua cờ vua vector sắc nét
+│   │   ├── layout.tsx                                         # RootLayout: Be Vietnam Pro + JetBrains Mono, PWA metadata, AppShell
+│   │   ├── loading.tsx                                        # Skeleton tải trang (không bao giờ để màn hình trống)
+│   │   ├── not-found.tsx                                      # Trang 404 chuẩn ChessVerse với nút quay về nhanh
+│   │   ├── page.tsx                                           # Trang chủ All-in-One Chess Hub (/)
 │   │   ├── play/
-│   │   │   └── page.tsx                              # Chơi với 8 Bot Stockfish & 2 người cùng máy (/play)
+│   │   │   └── page.tsx                                       # Chơi với 8 Bot Stockfish (450-2850 Elo) & 2 người cùng máy (/play)
 │   │   ├── rooms/
-│   │   │   ├── page.tsx                              # Sảnh tạo & vào Phòng PvP Online (/rooms)
+│   │   │   ├── page.tsx                                       # Sảnh tạo & vào Phòng PvP Online (/rooms)
 │   │   │   └── [code]/
-│   │   │       └── page.tsx                          # Bàn đấu PvP trực tuyến theo mã 6 ký tự (/rooms/[code])
+│   │   │       └── page.tsx                                   # Bàn đấu PvP trực tuyến theo mã 6 ký tự + Spectator (/rooms/[code])
 │   │   ├── chess960/
-│   │   │   └── page.tsx                              # Cờ 960 Fischer Random (#0–#959) (/chess960)
+│   │   │   └── page.tsx                                       # Cờ 960 Fischer Random (#0-#959) (/chess960)
 │   │   ├── tournaments/
-│   │   │   └── page.tsx                              # Quản lý & thi đấu Giải Swiss FIDE (/tournaments)
+│   │   │   └── page.tsx                                       # Quản lý & thi đấu Giải Swiss FIDE (Buchholz/SB) (/tournaments)
 │   │   ├── puzzles/
-│   │   │   └── page.tsx                              # Lichess Daily Puzzle, 24 bài chiến thuật & Puzzle Rush 3p (/puzzles)
+│   │   │   └── page.tsx                                       # Lichess Daily Puzzle, 24 câu đố chiến thuật & Puzzle Rush 3p (/puzzles)
 │   │   ├── learn/
-│   │   │   └── page.tsx                              # 5 chuyên đề học cờ tương tác & Luyện tọa độ 30s (/learn)
+│   │   │   └── page.tsx                                       # 5 chuyên đề học cờ tương tác & Luyện tọa độ 30s (/learn)
 │   │   ├── analysis/
-│   │   │   └── page.tsx                              # Phân tích Stockfish MultiPV, Eval Bar, PGN/FEN & Tablebase (/analysis)
+│   │   │   └── page.tsx                                       # Phân tích Stockfish MultiPV Top 3, Eval Bar, PGN/FEN & Tablebase (/analysis)
 │   │   ├── openings/
-│   │   │   └── page.tsx                              # Thư viện Khai cuộc ECO A00–E99 (/openings)
+│   │   │   └── page.tsx                                       # Thư viện Khai cuộc ECO A00-E99 (/openings)
 │   │   ├── masters/
-│   │   │   └── page.tsx                              # Kho 10 ván đấu Đại kiện tướng kinh điển (/masters)
+│   │   │   └── page.tsx                                       # Kho 10 ván đấu Đại kiện tướng kinh điển (/masters)
 │   │   ├── news/
-│   │   │   └── page.tsx                              # Tin tức cờ vua RSS tổng hợp (/news)
+│   │   │   └── page.tsx                                       # Tin tức cờ vua tổng hợp RSS (Chess.com & Lichess) (/news)
 │   │   ├── watch/
-│   │   │   └── page.tsx                              # Lichess TV trực tiếp & BXH Top Thế giới (/watch)
+│   │   │   └── page.tsx                                       # Lichess TV trực tiếp & BXH Top Thế giới (/watch)
 │   │   ├── account/
-│   │   │   └── page.tsx                              # Hồ sơ, biểu đồ Elo SVG, đồng bộ & tùy chỉnh (/account)
+│   │   │   └── page.tsx                                       # Hồ sơ, biểu đồ Elo SVG, đồng bộ Guest -> Cloud & cài đặt (/account)
 │   │   ├── login/
-│   │   │   └── page.tsx                              # Đăng nhập Email/Pass + Demo 1 chạm (/login)
+│   │   │   └── page.tsx                                       # Đăng nhập (Form + 1-click Demo Login) (/login)
 │   │   ├── register/
-│   │   │   └── page.tsx                              # Đăng ký tài khoản + thanh đo độ mạnh mật khẩu (/register)
+│   │   │   └── page.tsx                                       # Đăng ký (Đo độ mạnh mật khẩu 4 nấc realtime) (/register)
 │   │   └── api/
-│   │       ├── health/route.ts                       # GET /api/health
-│   │       ├── ai/coach/route.ts                     # POST /api/ai/coach
-│   │       ├── auth/{demo,login,logout,me,providers,register}/route.ts
-│   │       ├── account/{games,lessons,preferences,puzzles,stats,sync}/route.ts
-│   │       ├── chess/{daily-puzzle,leaderboard,news,openings,tablebase,tv}/route.ts
-│   │       ├── rooms/route.ts & [code]/{route.ts,move/route.ts}
-│   │       └── tournaments/route.ts & [id]/{route.ts,match/route.ts}
+│   │       ├── health/
+│   │       │   └── route.ts                                   # GET kiểm tra sức khỏe server & DB
+│   │       ├── auth/
+│   │       │   ├── login/route.ts                             # POST đăng nhập + cấp HttpOnly cookie cv_session
+│   │       │   ├── register/route.ts                          # POST đăng ký + scryptSync hash
+│   │       │   ├── logout/route.ts                            # POST xóa cookie phiên
+│   │       │   ├── me/route.ts                                # GET lấy thông tin user hiện tại
+│   │       │   ├── demo/route.ts                              # POST đăng nhập nhanh demo@chessverse.local
+│   │       │   └── providers/route.ts                         # GET trạng thái xác thực & provider khả dụng
+│   │       ├── account/
+│   │       │   ├── games/route.ts                             # GET / POST lịch sử ván đấu (PGN, Elo, kết quả)
+│   │       │   ├── puzzles/route.ts                           # GET / POST tiến độ giải đố & điểm Puzzle Rush
+│   │       │   ├── lessons/route.ts                           # GET / POST tiến độ 5 chuyên đề học cờ
+│   │       │   ├── stats/route.ts                             # GET thống kê tổng hợp + chuỗi biến thiên Elo
+│   │       │   ├── preferences/route.ts                       # GET / PATCH cài đặt (theme, màu bàn cờ, âm thanh)
+│   │       │   └── sync/route.ts                              # POST đồng bộ Guest localStorage -> DB (chặn 403 với Demo)
+│   │       ├── chess/
+│   │       │   ├── daily-puzzle/route.ts                      # GET Lichess Daily Puzzle + fallback thật
+│   │       │   ├── openings/route.ts                          # GET ECO A00-E99 tree + optional Lichess Explorer live
+│   │       │   ├── tablebase/route.ts                         # GET Syzygy Endgame Tablebase (<= 7 quân)
+│   │       │   ├── news/route.ts                              # GET RSS tổng hợp Chess.com News & Lichess Blog
+│   │       │   ├── tv/route.ts                                # GET thế cờ trực tiếp Lichess TV
+│   │       │   └── leaderboard/route.ts                       # GET BXH Bullet/Blitz/Rapid/Classical thế giới
+│   │       ├── rooms/
+│   │       │   ├── route.ts                                   # GET danh sách phòng mở & POST tạo phòng PvP 6 ký tự
+│   │       │   └── [code]/
+│   │       │       ├── route.ts                               # GET trạng thái phòng & PATCH tham gia/đầu hàng/hòa
+│   │       │       └── move/route.ts                          # POST đi quân PvP (optimistic lock + server chess.js validate)
+│   │       ├── tournaments/
+│   │       │   ├── route.ts                                   # GET danh sách giải & POST tạo giải đấu Swiss FIDE
+│   │       │   └── [id]/
+│   │       │       ├── route.ts                               # GET chi tiết giải, BXH Buchholz/SB & chuyển vòng
+│   │       │       └── match/route.ts                         # POST cập nhật kết quả trận / mô phỏng nhanh trận Bot
+│   │       └── ai/
+│   │           └── coach/route.ts                             # POST Huấn luyện viên Cờ Vua AI tiếng Việt (grounded chess.js)
 │   ├── components/
-│   │   ├── ai/AiCoachDrawer.tsx                      # Ngăn chat Huấn luyện viên AI nổi toàn trang
-│   │   ├── board/
-│   │   │   ├── ChessBoard.tsx                        # Bàn cờ tương tác SVG (click, drag, mũi tên, phong cấp)
-│   │   │   ├── EvalBar.tsx                           # Thanh đánh giá Stockfish thời gian thực
-│   │   │   ├── MoveList.tsx                          # Biên bản nước đi SAN + phân loại chất lượng nước
-│   │   │   ├── PieceSvg.tsx                          # 12 quân cờ Staunton SVG chuẩn giải đấu
-│   │   │   ├── PromotionModal.tsx                    # Hộp thoại chọn quân phong cấp
-│   │   │   └── board-geometry.ts                     # Hệ tọa độ, 4 theme bàn cờ & parse bàn trống
-│   │   ├── features/                                 # 16 Client Components tương ứng 16 trang chức năng
-│   │   │   ├── HomeClient.tsx, PlayClient.tsx, RoomsLobbyClient.tsx, RoomPlayClient.tsx
-│   │   │   ├── Chess960Client.tsx, TournamentsClient.tsx, PuzzlesClient.tsx, LearnClient.tsx
-│   │   │   ├── AnalysisClient.tsx, OpeningsClient.tsx, MastersClient.tsx, NewsClient.tsx
-│   │   │   └── WatchClient.tsx, AccountClient.tsx, LoginClient.tsx, RegisterClient.tsx
 │   │   ├── layout/
-│   │   │   ├── AppShell.tsx                          # Providers + Navbar + MobileBottomNav + AI Coach + PWA + SW
-│   │   │   ├── CommandSearch.tsx                     # Tìm nhanh toàn trang (Ctrl+K)
-│   │   │   ├── MobileBottomNav.tsx                   # Thanh điều hướng đáy 5 mục chuẩn safe-area
-│   │   │   ├── Navbar.tsx                            # Thanh điều hướng đỉnh 11 mục
-│   │   │   ├── PwaInstallBanner.tsx                  # Gợi ý cài ứng dụng PWA offline
-│   │   │   └── ThemeToggle.tsx                       # Nút chuyển Dark / Light Mode
-│   │   └── ui/
-│   │       ├── ConfirmDialog.tsx                     # Hộp thoại xác nhận trước thao tác đầu hàng / xóa
-│   │       ├── EloSparklineSvg.tsx                   # Biểu đồ Elo vẽ bằng SVG thuần (siêu nhẹ RAM)
-│   │       ├── SmartImage.tsx                        # Component ảnh chống lỗi trống/120x90 có fallback SVG
-│   │       └── ToastProvider.tsx                     # Thông báo nổi góc trên phải (không đè AI Coach)
-│   ├── data/                                         # 6 kho dữ liệu thật xác thực bằng chess.js
-│   │   ├── bots.ts                                   # 8 hồ sơ Bot AI (450–2850 Elo)
-│   │   ├── fallback-feeds.ts                         # Fallback thật cho News, Leaderboard, TV
-│   │   ├── lessons.ts                                # 5 chuyên đề / 10 bài học tương tác
-│   │   ├── master-games.ts                           # 10 ván đấu GM kinh điển (gồm Lê Quang Liêm)
-│   │   ├── openings-tree.ts                          # 26 khai cuộc ECO A00–E99 + số liệu Master
-│   │   └── puzzles.ts                                # 24 câu đố chiến thuật 6 chủ đề
+│   │   │   ├── AppShell.tsx                                   # Khung bố cục chung (ScrollToTop + Navbar + MobileBottomNav + AI Coach + SW)
+│   │   │   ├── Navbar.tsx                                     # Thanh điều hướng top 11 mục + Ctrl+K + Theme + Tài khoản
+│   │   │   ├── MobileBottomNav.tsx                            # 5 tab đáy mobile/app (touch target >= 48px, safe-area-inset-bottom)
+│   │   │   ├── ScrollToTop.tsx                                # Tự reset cuộn về đầu trang khi chuyển route
+│   │   │   ├── ThemeToggle.tsx                                # Nút chuyển Dark / Light mode
+│   │   │   ├── CommandSearch.tsx                              # Hộp tìm kiếm nhanh toàn trang (Ctrl+K)
+│   │   │   └── PwaInstallBanner.tsx                           # Banner cài đặt Web thành App PWA offline
+│   │   ├── ui/
+│   │   │   ├── SmartImage.tsx                                 # Ảnh chống lỗi trống/vỡ/120x90 kèm fallback SVG đẹp
+│   │   │   ├── ToastProvider.tsx                              # Thông báo nổi top-20 right-4 (không che nút AI Coach)
+│   │   │   ├── ConfirmDialog.tsx                              # Hộp thoại xác nhận đầu hàng/xóa (thay window.confirm)
+│   │   │   └── EloSparklineSvg.tsx                            # Biểu đồ biến thiên Elo bằng inline SVG thuần (0 thư viện chart)
+│   │   ├── board/
+│   │   │   ├── ChessBoard.tsx                                 # Bàn cờ tương tác SVG (click-to-move, drag-and-drop, mũi tên, phong cấp)
+│   │   │   ├── PieceSvg.tsx                                   # 12 quân cờ Staunton SVG sắc nét chuẩn giải đấu
+│   │   │   ├── EvalBar.tsx                                    # Thanh đánh giá Stockfish thời gian thực (cp / mate)
+│   │   │   ├── MoveList.tsx                                   # Biên bản nước đi SAN + phân loại chất lượng nước
+│   │   │   ├── PromotionModal.tsx                             # Hộp thoại chọn quân phong cấp (Hậu/Xe/Tượng/Mã)
+│   │   │   └── board-geometry.ts                              # Hệ tọa độ ô cờ, 4 theme bàn cờ & parser bàn trống
+│   │   ├── ai/
+│   │   │   └── AiCoachDrawer.tsx                              # Ngăn kéo AI Coach đồng bộ trực tiếp thế cờ FEN hiện tại
+│   │   └── features/
+│   │       ├── HomeClient.tsx                                 # Sảnh chính All-in-One: Hero, Daily Puzzle, 10 trụ cột
+│   │       ├── PlayClient.tsx                                 # Điều phối 8 Bot Stockfish + 2P Local + đồng hồ + PGN
+│   │       ├── RoomsLobbyClient.tsx                           # Giao diện Sảnh tạo & nhập mã Phòng PvP Online
+│   │       ├── RoomPlayClient.tsx                             # Bàn đấu PvP Online realtime polling + đồng hồ + Spectator
+│   │       ├── Chess960Client.tsx                             # Giao diện Cờ 960 (#0-#959), random/chọn mã & đấu Bot/2P/PvP
+│   │       ├── TournamentsClient.tsx                          # Quản lý giải Swiss FIDE, BXH Buchholz/SB & bàn đấu inline
+│   │       ├── PuzzlesClient.tsx                              # Daily Puzzle + lọc 24 bài chiến thuật + Puzzle Rush 3 phút
+│   │       ├── LearnClient.tsx                                # 5 chuyên đề học cờ tương tác & Luyện tọa độ 30 giây
+│   │       ├── AnalysisClient.tsx                             # Bàn phân tích Stockfish MultiPV Top 3, PGN/FEN & Syzygy
+│   │       ├── OpeningsClient.tsx                             # Khám phá cây Khai cuộc ECO A00-E99
+│   │       ├── MastersClient.tsx                              # Xem & phân tích 10 ván GM kinh điển (gồm Lê Quang Liêm)
+│   │       ├── NewsClient.tsx                                 # Giao diện đọc tin tức cờ vua RSS có lọc & tìm kiếm
+│   │       ├── WatchClient.tsx                                # Lichess TV live snapshot & BXH Top Thế giới
+│   │       ├── AccountClient.tsx                              # Hồ sơ, biểu đồ Elo SVG, cài đặt bàn cờ & đồng bộ Guest
+│   │       ├── LoginClient.tsx                                # Split UI Đăng nhập + Demo 1 chạm
+│   │       └── RegisterClient.tsx                             # Split UI Đăng ký + Password strength meter 4 nấc
+│   ├── data/
+│   │   ├── bots.ts                                            # 8 hồ sơ Bot AI (450-2850 Elo, tính cách, depth & Skill Level)
+│   │   ├── puzzles.ts                                         # 24 câu đố chiến thuật xác thực bằng chess.js (6 chủ đề)
+│   │   ├── lessons.ts                                         # 5 chuyên đề / 10 bài học cờ vua tương tác từng nước
+│   │   ├── openings-tree.ts                                   # 26 khai cuộc ECO A00-E99 kèm số liệu Master
+│   │   ├── master-games.ts                                    # 10 ván đấu GM kinh điển (Carlsen, Kasparov, Fischer, Lê Quang Liêm)
+│   │   └── fallback-feeds.ts                                  # Dữ liệu fallback thật cho News, Leaderboard, Lichess TV
 │   ├── hooks/
-│   │   ├── useAuth.tsx                               # Context xác thực & phiên đăng nhập
-│   │   ├── useBoardContext.tsx                       # Context chia sẻ thế cờ hiện tại cho AI Coach
-│   │   ├── useChessEngine.ts                         # Hook quản lý Stockfish WASM Worker
-│   │   ├── useLocalProgress.ts                       # Lưu cục bộ cho khách & chế độ offline
-│   │   └── useTheme.tsx                              # Context quản lý Dark / Light Mode
+│   │   ├── useAuth.tsx                                        # Quản lý phiên đăng nhập (useCallback/useMemo tránh re-render)
+│   │   ├── useTheme.tsx                                       # Quản lý Dark/Light mode + lưu localStorage/DB
+│   │   ├── useBoardContext.tsx                                # Chia sẻ FEN/PGN/lượt đi hiện tại cho AI Coach
+│   │   ├── useChessEngine.ts                                  # Hook quản lý Stockfish WASM Worker & fallback minimax
+│   │   └── useLocalProgress.ts                                # Lưu tiến độ ván đấu, giải đố, học cờ cho chế độ Guest/Offline
 │   └── lib/
-│       ├── chess/                                    # Lõi cờ vua thuần (9 module: rules, notation, classifier, sound, chess960, swiss, puzzle-logic, reference-utils, progress-store)
-│       ├── engine/                                   # Stockfish controller + alpha-beta minimax fallback + types
-│       ├── server/                                   # Auth scrypt/JWT, SWR cache, rate-limit, coach, lichess, prisma, rooms, rss-parser
-│       └── validation/schemas.ts                     # Toàn bộ Zod schema cho API
-├── tests/                                            # 12 bộ test Vitest (39/39 PASS)
-├── e2e/chessverse.spec.ts                            # 10 kịch bản Playwright E2E (Desktop + Mobile PASS)
-├── DESIGN.md                                         # Hệ thống thiết kế màu sắc & typography
-├── README.md                                         # Hướng dẫn tổng quan, cài đặt & deploy
-├── capacitor.config.ts                               # Cấu hình Capacitor Android / iOS
-├── next.config.ts                                    # Cấu hình Next.js 15 + 6 OWASP Security Headers
-├── playwright.config.ts                              # Cấu hình Playwright Desktop & Mobile
-├── vercel.json                                       # Zero-config deploy Vercel + Neon PostgreSQL
-└── package.json / tsconfig.json / vitest.config.ts   # Cấu hình build, TypeScript & test
+│       ├── chess/
+│       │   ├── rules.ts                                       # Bọc luật cờ chess.js an toàn (try/catch nước đi, kết thúc ván)
+│       │   ├── notation.ts                                    # Xuất/nhập FEN, PGN & định dạng SAN
+│       │   ├── classifier.ts                                  # Phân loại chất lượng nước đi (Tốt nhất / Chính xác / Lỗi / Sai lầm)
+│       │   ├── sound.ts                                       # Tổng hợp âm thanh gỗ cờ vua Web Audio API (không cần file mp3)
+│       │   ├── chess960.ts                                    # Thuật toán FIDE Scharnagl sinh đủ 960 thế cờ (#0-#959)
+│       │   ├── swiss.ts                                       # Thuật toán ghép cặp Swiss FIDE, luân phiên màu, Bye, Buchholz/SB
+│       │   ├── puzzle-logic.ts                                # Lõi kiểm tra chuỗi lời giải, gợi ý & chấm điểm Puzzle Rush
+│       │   ├── reference-utils.ts                             # Tiện ích tra cứu ECO, lọc bài học & Master games
+│       │   └── progress-store.ts                              # Tiện ích lưu/merge trạng thái localStorage an toàn
+│       ├── engine/
+│       │   ├── types.ts                                       # Interface chuẩn cho UCI Engine & MultiPV eval
+│       │   ├── stockfish-controller.ts                        # Điều phối Web Worker Stockfish 17 Lite + hàng đợi stop/bestmove
+│       │   └── minimax.ts                                     # Engine Alpha-Beta Minimax thuần TypeScript dự phòng
+│       ├── server/                                            # Toàn bộ logic server (KHÔNG đặt helper trong route.ts)
+│       │   ├── prisma.ts                                      # PrismaClient singleton
+│       │   ├── cache.ts                                       # SwrSingleflightCache (maxEntries=500, không cache fallback lỗi)
+│       │   ├── rate-limit.ts                                  # Sliding-window RateLimiter (maxBuckets=2000)
+│       │   ├── auth.ts                                        # scryptSync + HS256 JWT + HttpOnly cookie + guard SESSION_SECRET prod
+│       │   ├── rooms.ts                                       # Helper tạo mã phòng 6 ký tự, serialize phòng PvP & chống lộ bí mật
+│       │   ├── lichess.ts                                     # Adapter Lichess Daily Puzzle, Explorer, Tablebase, TV, Leaderboard
+│       │   ├── rss-parser.ts                                  # Parser XML/RSS an toàn cho Chess.com News & Lichess Blog
+│       │   └── coach.ts                                       # AI Chess Coach grounded bằng chess.js + optional GEMINI_API_KEY
+│       └── validation/
+│           └── schemas.ts                                     # Toàn bộ Zod schemas (auth, room, move, tournament, coach, sync)
+├── tests/                                                     # Toàn bộ 12 bộ Unit & API Security tests (Vitest — 39/39 PASS)
+│   ├── health.test.ts                                         # Test API /api/health
+│   ├── chess-core.test.ts                                     # Test luật cờ, FEN/PGN, phân loại nước đi
+│   ├── chess-engine.test.ts                                   # Test Stockfish controller & fallback minimax chiếu bí 1 nước
+│   ├── board-ui.test.ts                                       # Test tọa độ bàn cờ, theme & bàn trống Coordinate Trainer
+│   ├── play-puzzles-learn.test.ts                             # Test luồng giải đố, Puzzle Rush & bài học
+│   ├── reference-watch.test.ts                                # Test ECO tree, Master games & tiện ích tham khảo
+│   ├── server-data.test.ts                                    # Test 100% tính hợp lệ của 24 câu đố, 10 bài học, 26 khai cuộc, 10 ván GM
+│   ├── auth-account.test.ts                                   # Test scrypt, cookie HttpOnly, rate-limit & chặn Demo sync 403
+│   ├── ai-coach.test.ts                                       # Test AI Coach tiếng Việt gợi ý nước đi hợp lệ 100%
+│   ├── chess960-swiss.test.ts                                 # Test toàn bộ 960 thế cờ Scharnagl & thuật toán ghép cặp Swiss FIDE
+│   ├── rooms-tournaments.test.ts                              # Test tạo phòng PvP, optimistic lock & vòng đấu giải Swiss
+│   └── review-fixes.test.ts                                   # Regression tests cho SESSION_SECRET prod, cache lỗi, tablebase & Stockfish
+├── e2e/
+│   └── chessverse.spec.ts                                     # 10 kịch bản Playwright E2E trên Desktop (1280x800) & Mobile (375x812)
+├── DESIGN.md                                                  # Design System đầy đủ (tokens, typography, contrast WCAG AA, layout)
+├── README.md                                                  # Tài liệu Tiếng Anh chuẩn Portfolio (không gắn thông tin cá nhân)
+├── capacitor.config.ts                                        # Cấu hình Capacitor 7 (hosted server.url mode + fallback offline)
+├── next.config.ts                                             # OWASP Security Headers (6 headers), poweredByHeader: false
+├── vercel.json                                                # Zero-config deploy: { framework: "nextjs", buildCommand: "npm run vercel-build" }
+├── package.json
+├── tsconfig.json
+├── postcss.config.mjs
+├── vitest.config.ts
+├── playwright.config.ts
+├── .env.example
+└── .gitignore
 ```
 
 ---

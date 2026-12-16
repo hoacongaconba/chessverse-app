@@ -7,6 +7,7 @@ import { BoardContextProvider } from '@/hooks/useBoardContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
+import { ScrollToTop } from '@/components/layout/ScrollToTop';
 import { AiCoachDrawer } from '@/components/ai/AiCoachDrawer';
 import { PwaInstallBanner } from '@/components/layout/PwaInstallBanner';
 
@@ -21,10 +22,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <ScrollToTop />
       <Navbar userName={user?.name} />
       <main className="flex-1 pb-24 md:pb-12">{children}</main>
       <footer className="hidden md:block border-t border-[var(--cv-border)] py-5 text-center text-xs text-[var(--cv-ink-muted)]">
-        ChessVerse v1.0 • Nền tảng Cờ Vua All-in-One (Stockfish 17 WASM • Lichess API • PWA &amp; Capacitor)
+        ChessVerse v2.0 • Nền tảng Cờ Vua All-in-One (Stockfish 17 WASM • PvP • Chess960 • Swiss • PWA &amp; Capacitor)
       </footer>
       <MobileBottomNav />
       <AiCoachDrawer />

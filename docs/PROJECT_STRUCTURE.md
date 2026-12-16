@@ -28,9 +28,12 @@ chessverse-app/
 ├── docs/
 │   ├── ARCHITECTURE_AND_DESIGN_SPEC.md           # Bản Đặc tả Thiết kế & Kiến trúc Hoàn chỉnh (v2.0 — 10 trụ cột + 26 APIs)
 │   ├── PROJECT_STRUCTURE.md                      # Tài liệu Cấu trúc Thư mục & Cây File Hoàn chỉnh (file hiện tại)
+│   ├── deployment.md                             # Hướng dẫn deploy Vercel + Neon + build Capacitor Android/iOS
+│   ├── git-workflow.md                           # Quy ước Conventional Commits & quy trình kiểm chứng trước push
 │   └── superpowers/
 │       ├── specs/
-│       │   └── 2026-12-07-chessverse-design.md   # Spec thiết kế gốc giai đoạn 1 (đã qua Builder Check)
+│       │   ├── 2026-12-07-chessverse-design.md   # Spec thiết kế gốc giai đoạn 1 (đã qua Builder Check)
+│       │   └── 2026-12-15-chessverse-design.md   # Bản Đặc tả Thiết kế hoàn chỉnh v2.0 (gồm PvP, Cờ 960, Swiss)
 │       └── plans/
 │           └── 2026-12-07-chessverse-implementation-plan.md # Kế hoạch triển khai 10 task TDD giai đoạn 1
 │
@@ -54,7 +57,10 @@ chessverse-app/
 ├── src/
 │   ├── app/                                      # Next.js 15 App Router (16 trang UI + 26 API Route Handlers)
 │   │   ├── globals.css                           # Biến màu Dark/Light, contrast WCAG AA, scrollbar, safe-area, .card-virtual
+│   │   ├── icon.svg                              # Favicon Vua cờ vua vector sắc nét
 │   │   ├── layout.tsx                            # Root Layout (Be Vietnam Pro, JetBrains Mono, PWA metadata, AppShell)
+│   │   ├── loading.tsx                           # Skeleton tải trang chống nháy màn hình trống khi chuyển route
+│   │   ├── not-found.tsx                         # Trang 404 chuẩn ChessVerse kèm nút điều hướng nhanh
 │   │   ├── page.tsx                              # Trang chủ (/) — Hero bàn cờ tương tác, Daily Puzzle, Lichess TV, Tin tức
 │   │   ├── play/page.tsx                         # Chơi cờ (/play) — 8 Bot Stockfish & 2 người cùng máy
 │   │   ├── rooms/
@@ -136,11 +142,12 @@ chessverse-app/
 │   │   │   ├── TournamentsClient.tsx             # Giao diện Quản lý & thi đấu Giải Swiss FIDE
 │   │   │   └── WatchClient.tsx                   # Giao diện Lichess TV & BXH Top Thế giới
 │   │   ├── layout/
-│   │   │   ├── AppShell.tsx                      # Bọc Providers, Navbar, MobileBottomNav, AI Coach, PWA Banner & SW
+│   │   │   ├── AppShell.tsx                      # Bọc Providers, ScrollToTop, Navbar, MobileBottomNav, AI Coach, PWA Banner & SW
 │   │   │   ├── CommandSearch.tsx                 # Hộp tìm kiếm nhanh toàn trang (Ctrl+K)
 │   │   │   ├── MobileBottomNav.tsx               # Thanh điều hướng đáy 5 mục chuẩn safe-area trên mobile
 │   │   │   ├── Navbar.tsx                        # Thanh điều hướng đỉnh desktop đầy đủ 11 mục
 │   │   │   ├── PwaInstallBanner.tsx              # Gợi ý cài ứng dụng PWA (offline)
+│   │   │   ├── ScrollToTop.tsx                   # Tự reset vị trí cuộn về đầu trang khi chuyển route
 │   │   │   └── ThemeToggle.tsx                   # Nút chuyển giao diện Tối / Sáng
 │   │   └── ui/
 │   │       ├── ConfirmDialog.tsx                 # Hộp thoại xác nhận trước thao tác nguy hiểm (đầu hàng/xóa)
