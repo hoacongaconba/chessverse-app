@@ -3,6 +3,8 @@
 **ChessVerse** is a full-stack chess platform built with **Next.js 15 (App Router, React 19)**, **TypeScript**, **Tailwind CSS v4**, **chess.js**, **Stockfish 17 Single-Threaded Lite WASM**, **Prisma**, **PWA**, and **Capacitor**.
 
 ## Documentation & Specifications
+- **AI Agent Rules & Project Memory:** [`AGENTS.md`](AGENTS.md)
+- **Chronological Change Log & Context:** [`docs/CHANGELOG_AND_CONTEXT.md`](docs/CHANGELOG_AND_CONTEXT.md)
 - **Complete Design Specification v2.0 (Vietnamese, with Directory Tree):** [`docs/superpowers/specs/2026-12-15-chessverse-design.md`](docs/superpowers/specs/2026-12-15-chessverse-design.md)
 - **Full Architecture & Design Specification (English, Mermaid & API Table):** [`docs/ARCHITECTURE_AND_DESIGN_SPEC.md`](docs/ARCHITECTURE_AND_DESIGN_SPEC.md)
 - **Complete Directory & File Tree:** [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)
