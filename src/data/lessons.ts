@@ -1,4 +1,4 @@
-export interface LessonStep {
+interface LessonStep {
   instructionVi: string;
   fen: string;
   expectedUci: string[]; // First move is player's expected move; optional replies follow

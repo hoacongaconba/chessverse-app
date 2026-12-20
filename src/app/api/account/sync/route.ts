@@ -30,68 +30,83 @@ export async function POST(request: NextRequest) {
     }
 
     const { solvedPuzzles, completedLessons, puzzleRushBest, coordBest, games } = parsed.data;
-    let syncedGames = 0;
 
-    for (const pid of solvedPuzzles) {
-      await prisma.puzzleProgress.upsert({
-        where: { userId_puzzleId: { userId: user.id, puzzleId: pid } },
-        create: { userId: user.id, puzzleId: pid, solved: true },
-        update: { solved: true },
-      });
-    }
+    const clientRefIds = games.map((g) => g.clientRefId).filter((id): id is string => Boolean(id));
 
-    for (const lid of completedLessons) {
-      await prisma.lessonProgress.upsert({
-        where: { userId_lessonId: { userId: user.id, lessonId: lid } },
-        create: { userId: user.id, lessonId: lid, completed: true, stepsDone: 1, totalSteps: 1 },
-        update: { completed: true },
-      });
-    }
+    // Parallelize independent DB reads/upserts to eliminate N+1 Neon round-trips
+    const [, , existingGames, existingPref] = await Promise.all([
+      Promise.all(
+        solvedPuzzles.map((pid) =>
+          prisma.puzzleProgress.upsert({
+            where: { userId_puzzleId: { userId: user.id, puzzleId: pid } },
+            create: { userId: user.id, puzzleId: pid, solved: true },
+            update: { solved: true },
+          }),
+        ),
+      ),
+      Promise.all(
+        completedLessons.map((lid) =>
+          prisma.lessonProgress.upsert({
+            where: { userId_lessonId: { userId: user.id, lessonId: lid } },
+            create: { userId: user.id, lessonId: lid, completed: true, stepsDone: 1, totalSteps: 1 },
+            update: { completed: true },
+          }),
+        ),
+      ),
+      clientRefIds.length > 0
+        ? prisma.gameRecord.findMany({
+            where: { userId: user.id, clientRefId: { in: clientRefIds } },
+            select: { clientRefId: true },
+          })
+        : Promise.resolve([]),
+      puzzleRushBest !== undefined || coordBest !== undefined
+        ? prisma.userPreference.findUnique({ where: { userId: user.id } })
+        : Promise.resolve(null),
+    ]);
 
-    for (const g of games) {
-      if (g.clientRefId) {
-        const existing = await prisma.gameRecord.findUnique({
-          where: { userId_clientRefId: { userId: user.id, clientRefId: g.clientRefId } },
-        });
-        if (existing) continue;
-      }
-      await prisma.gameRecord.create({
-        data: {
-          userId: user.id,
-          clientRefId: g.clientRefId,
-          mode: g.mode,
-          opponentName: g.opponentName,
-          opponentElo: g.opponentElo,
-          playerColor: g.playerColor,
-          result: g.result,
-          outcome: g.outcome,
-          timeControl: g.timeControl,
-          openingName: g.openingName,
-          movesCount: g.movesCount,
-          pgn: g.pgn,
-          finalFen: g.finalFen,
-          accuracy: g.accuracy ?? null,
-          eloAfter: g.eloAfter,
-        },
-      });
-      syncedGames++;
-    }
+    const existingRefs = new Set(existingGames.map((g) => g.clientRefId).filter(Boolean));
+    const newGames = games.filter((g) => !g.clientRefId || !existingRefs.has(g.clientRefId));
+    const syncedGames = newGames.length;
 
-    if (puzzleRushBest !== undefined || coordBest !== undefined) {
-      const existingPref = await prisma.userPreference.findUnique({ where: { userId: user.id } });
-      await prisma.userPreference.upsert({
-        where: { userId: user.id },
-        create: {
-          userId: user.id,
-          puzzleRushBest: puzzleRushBest ?? 0,
-          coordBest: coordBest ?? 0,
-        },
-        update: {
-          puzzleRushBest: Math.max(existingPref?.puzzleRushBest ?? 0, puzzleRushBest ?? 0),
-          coordBest: Math.max(existingPref?.coordBest ?? 0, coordBest ?? 0),
-        },
-      });
-    }
+    await Promise.all([
+      ...newGames.map((g) =>
+        prisma.gameRecord.create({
+          data: {
+            userId: user.id,
+            clientRefId: g.clientRefId,
+            mode: g.mode,
+            opponentName: g.opponentName,
+            opponentElo: g.opponentElo,
+            playerColor: g.playerColor,
+            result: g.result,
+            outcome: g.outcome,
+            timeControl: g.timeControl,
+            openingName: g.openingName,
+            movesCount: g.movesCount,
+            pgn: g.pgn,
+            finalFen: g.finalFen,
+            accuracy: g.accuracy ?? null,
+            eloAfter: g.eloAfter,
+          },
+        }),
+      ),
+      ...(puzzleRushBest !== undefined || coordBest !== undefined
+        ? [
+            prisma.userPreference.upsert({
+              where: { userId: user.id },
+              create: {
+                userId: user.id,
+                puzzleRushBest: puzzleRushBest ?? 0,
+                coordBest: coordBest ?? 0,
+              },
+              update: {
+                puzzleRushBest: Math.max(existingPref?.puzzleRushBest ?? 0, puzzleRushBest ?? 0),
+                coordBest: Math.max(existingPref?.coordBest ?? 0, coordBest ?? 0),
+              },
+            }),
+          ]
+        : []),
+    ]);
 
     return NextResponse.json({
       ok: true,

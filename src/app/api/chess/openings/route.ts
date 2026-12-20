@@ -16,12 +16,12 @@ export async function GET(request: NextRequest) {
 
   // Optional live Lichess Explorer augmentation when token is configured
   if (lichessToken && fen) {
-    const live = await serverCache.getOrFetch(
-      `chess:openings:${fen}`,
-      10 * 60_000,
-      30 * 60_000,
-      async () => {
-        try {
+    try {
+      const live = await serverCache.getOrFetch(
+        `chess:openings:${fen}`,
+        10 * 60_000,
+        30 * 60_000,
+        async () => {
           const url = `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}`;
           const res = await fetchWithTimeout(url, {
             timeoutMs: 5000,
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
               Accept: 'application/json',
             },
           });
-          if (!res.ok) return null;
+          if (!res.ok) throw new Error(`Lichess explorer HTTP ${res.status}`);
           return (await res.json()) as {
             white: number;
             draws: number;
@@ -45,20 +45,20 @@ export async function GET(request: NextRequest) {
               averageRating: number;
             }>;
           };
-        } catch {
-          return null;
-        }
-      },
-    );
+        },
+      );
 
-    if (live && live.moves?.length > 0) {
-      return NextResponse.json({
-        source: 'Lichess Masters Live',
-        matchedOpening: matched,
-        liveOpeningName: live.opening ? `${live.opening.eco} — ${live.opening.name}` : null,
-        moves: live.moves.slice(0, 8),
-        catalog: OPENINGS_TREE,
-      });
+      if (live.moves?.length > 0) {
+        return NextResponse.json({
+          source: 'Lichess Masters Live',
+          matchedOpening: matched,
+          liveOpeningName: live.opening ? `${live.opening.eco} — ${live.opening.name}` : null,
+          moves: live.moves.slice(0, 8),
+          catalog: OPENINGS_TREE,
+        });
+      }
+    } catch {
+      // Fall through cleanly to built-in ECO master tree without caching transient errors
     }
   }
 

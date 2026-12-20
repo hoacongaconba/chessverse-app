@@ -226,12 +226,3 @@ export function findBestMoveFallback(
     source: 'fallback',
   };
 }
-
-export function evaluatePositionStatic(fen: string): number {
-  try {
-    const chess = new Chess(fen);
-    return Math.round(evaluateBoard(chess));
-  } catch {
-    return 0;
-  }
-}

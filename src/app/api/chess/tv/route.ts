@@ -21,12 +21,12 @@ interface LichessTvChannelRaw {
 }
 
 export async function GET() {
-  const payload = await serverCache.getOrFetch(
-    'chess:tv:channels',
-    15_000,
-    45_000,
-    async () => {
-      try {
+  try {
+    const payload = await serverCache.getOrFetch(
+      'chess:tv:channels',
+      15_000,
+      45_000,
+      async () => {
         const res = await fetchWithTimeout('https://lichess.org/api/tv/channels', {
           timeoutMs: 5500,
           headers: { Accept: 'application/json' },
@@ -117,17 +117,20 @@ export async function GET() {
 
         if (snapshots.length === 0) throw new Error('No TV snapshots');
         return { live: true, channels: snapshots, updatedAt: new Date().toISOString() };
-      } catch {
-        return {
-          live: false,
-          channels: FALLBACK_TV_CHANNELS,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-    },
-  );
+      },
+    );
 
-  return NextResponse.json(payload, {
-    headers: { 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=45' },
-  });
+    return NextResponse.json(payload, {
+      headers: { 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=45' },
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        live: false,
+        channels: FALLBACK_TV_CHANNELS,
+        updatedAt: new Date().toISOString(),
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 }

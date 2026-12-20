@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
 
-export const SESSION_COOKIE_NAME = 'cv_session';
+const SESSION_COOKIE_NAME = 'cv_session';
 export const DEMO_EMAIL = 'demo@chessverse.local';
 
 export interface SessionPayload {

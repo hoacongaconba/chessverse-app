@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 
 type ToastVariant = 'success' | 'error' | 'info';
@@ -19,19 +19,39 @@ const ToastContext = createContext<ToastContextValue>({ pushToast: () => {} });
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setItems((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const pushToast = useCallback((message: string, variant: ToastVariant = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setItems((prev) => [...prev.slice(-3), { id, message, variant }]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
       setItems((prev) => prev.filter((t) => t.id !== id));
     }, 3500);
+    timersRef.current.set(id, timer);
   }, []);
 
-  const dismiss = (id: number) => setItems((prev) => prev.filter((t) => t.id !== id));
+  const value = useMemo(() => ({ pushToast }), [pushToast]);
 
   return (
-    <ToastContext.Provider value={{ pushToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div
         className="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
