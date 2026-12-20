@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Chess, DEFAULT_POSITION, type PieceSymbol, type Square } from 'chess.js';
 import {
@@ -15,6 +15,8 @@ import {
   Upload,
   AlertTriangle,
   Database,
+  Sparkles,
+  Square as StopIcon,
 } from 'lucide-react';
 import { ChessBoard, type BoardArrow } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
@@ -25,8 +27,17 @@ import { useBoardContext } from '@/hooks/useBoardContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { countPieces, safeCreateGame } from '@/lib/chess/rules';
 import { safeLoadPgn, uciLineToSan, uciToMoveParts } from '@/lib/chess/notation';
-import { formatEvalScore } from '@/lib/chess/classifier';
-import { matchOpeningFromSanHistory } from '@/data/openings-tree';
+import {
+  MOVE_QUALITY_META,
+  MOVE_QUALITY_ORDER,
+  classifyEvaluatedMove,
+  evalToWhiteWinPercent,
+  formatEvalScore,
+  summarizeGameReview,
+  type AnalyzedMove,
+  type MoveQuality,
+} from '@/lib/chess/classifier';
+import { OPENINGS_TREE, matchOpeningFromSanHistory } from '@/data/openings-tree';
 import { playChessSound } from '@/lib/chess/sound';
 import type { EngineEval } from '@/lib/engine/types';
 
@@ -40,7 +51,31 @@ interface TablebaseData {
   moves: Array<{ uci: string; san: string; category: string; dtm: number | null; dtz: number | null }>;
 }
 
+interface MoveStep {
+  san: string;
+  uci: string;
+  from: Square;
+  to: Square;
+  color: 'w' | 'b';
+}
+
 const SAMPLE_ENDGAME_FEN = '4k3/8/4K3/4P3/8/8/8/8 w - - 0 1';
+
+// Paul Morphy's Opera Game (1858) — showcases Book, Mistakes/Blunders, and Brilliant Queen/Rook sacrifices
+const SAMPLE_REVIEW_PGN = `[Event "Ván Opera kinh điển (Thí Hậu Thiên tài)"]
+[White "Paul Morphy"]
+[Black "Công tước Karl"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#`;
+
+function isOpeningBookPrefix(sans: string[]): boolean {
+  if (sans.length === 0 || sans.length > 12) return false;
+  return OPENINGS_TREE.some(
+    (op) =>
+      op.movesSan.length >= sans.length &&
+      sans.every((san, idx) => op.movesSan[idx] === san),
+  );
+}
 
 export function AnalysisClient() {
   const searchParams = useSearchParams();
@@ -50,39 +85,67 @@ export function AnalysisClient() {
   const { pushToast } = useToast();
 
   const [fens, setFens] = useState<string[]>([DEFAULT_POSITION]);
-  const [movesSan, setMovesSan] = useState<string[]>([]);
+  const [moves, setMoves] = useState<MoveStep[]>([]);
   const [currentPly, setCurrentPly] = useState(0);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [evalLines, setEvalLines] = useState<EngineEval[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
 
+  // Full Game Review & Per-Ply Classification state
+  const [reviewMap, setReviewMap] = useState<Record<number, AnalyzedMove>>({});
+  const [plyEvalCache, setPlyEvalCache] = useState<Record<number, { top: EngineEval; secondCp: number | null }>>({});
+  const [reviewingGame, setReviewingGame] = useState(false);
+  const [reviewProgress, setReviewProgress] = useState<{ done: number; total: number } | null>(null);
+  const reviewCancelRef = useRef(false);
+
   const [fenInput, setFenInput] = useState(DEFAULT_POSITION);
   const [pgnInput, setPgnInput] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [tablebase, setTablebase] = useState<TablebaseData | null>(null);
 
-  // Load initial URL ?pgn=... or ?fen=... safely (Review Focus #1)
+  const movesSan = useMemo(() => moves.map((m) => m.san), [moves]);
+
+  const loadParsedGame = useCallback((pgn: string): { fens: string[]; moves: MoveStep[] } | null => {
+    const parsed = safeLoadPgn(pgn);
+    if (!parsed.ok) {
+      setImportError(parsed.error);
+      return null;
+    }
+    const steps: MoveStep[] = parsed.moves.map((m) => ({
+      san: m.san,
+      uci: `${m.from}${m.to}${m.promotion ?? ''}`,
+      from: m.from,
+      to: m.to,
+      color: m.color,
+    }));
+    reviewCancelRef.current = true;
+    setReviewingGame(false);
+    setReviewProgress(null);
+    setReviewMap({});
+    setPlyEvalCache({});
+    setFens(parsed.fens);
+    setMoves(steps);
+    setCurrentPly(parsed.fens.length - 1);
+    setPgnInput(pgn);
+    setImportError(null);
+    return { fens: parsed.fens, moves: steps };
+  }, []);
+
+  // Load initial URL ?pgn=... or ?fen=... safely
   useEffect(() => {
     const qPgn = searchParams.get('pgn');
     const qFen = searchParams.get('fen');
     if (qPgn) {
-      const parsed = safeLoadPgn(qPgn);
-      if (parsed.ok) {
-        setFens(parsed.fens);
-        setMovesSan(parsed.moves.map((m) => m.san));
-        setCurrentPly(parsed.fens.length - 1);
-        setPgnInput(qPgn);
-        setImportError(null);
-      } else {
-        setImportError(parsed.error);
-      }
+      loadParsedGame(qPgn);
     } else if (qFen) {
       const created = safeCreateGame(qFen);
       if (created.ok) {
         const cleanFen = created.game.fen();
         setFens([cleanFen]);
-        setMovesSan([]);
+        setMoves([]);
+        setReviewMap({});
+        setPlyEvalCache({});
         setCurrentPly(0);
         setFenInput(cleanFen);
         setImportError(null);
@@ -90,7 +153,7 @@ export function AnalysisClient() {
         setImportError(created.error);
       }
     }
-  }, [searchParams]);
+  }, [searchParams, loadParsedGame]);
 
   const currentFen = fens[currentPly] ?? DEFAULT_POSITION;
   const pieceCount = useMemo(() => countPieces(currentFen), [currentFen]);
@@ -100,8 +163,123 @@ export function AnalysisClient() {
     setFenInput(currentFen);
   }, [currentFen]);
 
-  // Trigger Stockfish analysis whenever currentFen changes
+  // Run full game review across every ply using Stockfish MultiPV 2
+  const runFullGameReview = useCallback(
+    async (targetFens?: string[], targetMoves?: MoveStep[]) => {
+      const useFens = targetFens ?? fens;
+      const useMoves = targetMoves ?? moves;
+      if (useMoves.length === 0) {
+        pushToast('Hãy đi cờ hoặc nạp PGN trước khi đánh giá toàn ván.', 'info');
+        return;
+      }
+
+      reviewCancelRef.current = false;
+      stop();
+      setReviewingGame(true);
+      setReviewProgress({ done: 0, total: useMoves.length });
+
+      const evalsByPly: Array<{ top: EngineEval; secondCp: number | null }> = [];
+      const nextReviewMap: Record<number, AnalyzedMove> = {};
+      const nextCache: Record<number, { top: EngineEval; secondCp: number | null }> = {};
+
+      for (let i = 0; i < useFens.length; i++) {
+        if (reviewCancelRef.current) break;
+
+        const fenAtPly = useFens[i];
+        const gameAtPly = new Chess(fenAtPly);
+        let topEval: EngineEval;
+        let secondCp: number | null = null;
+
+        if (gameAtPly.isCheckmate()) {
+          const loser = gameAtPly.turn();
+          topEval = {
+            depth: 12,
+            scoreCp: loser === 'b' ? 10000 : -10000,
+            mate: loser === 'b' ? 0 : -0,
+            bestMove: '',
+            pv: [],
+            multipv: 1,
+            source: 'stockfish',
+          };
+          // Mate delivered by previous move: positive mate for winner
+          topEval.mate = loser === 'b' ? 1 : -1;
+        } else if (gameAtPly.isDraw()) {
+          topEval = {
+            depth: 12,
+            scoreCp: 0,
+            mate: null,
+            bestMove: '',
+            pv: [],
+            multipv: 1,
+            source: 'stockfish',
+          };
+        } else {
+          const lines = await analyze(fenAtPly, { depth: 10, multipv: 2 });
+          topEval = lines[0] ?? {
+            depth: 1,
+            scoreCp: 0,
+            mate: null,
+            bestMove: '',
+            pv: [],
+            multipv: 1,
+            source: 'fallback',
+          };
+          secondCp = lines[1]?.scoreCp ?? null;
+        }
+
+        if (reviewCancelRef.current) break;
+
+        evalsByPly.push({ top: topEval, secondCp });
+        nextCache[i] = { top: topEval, secondCp };
+
+        if (i > 0) {
+          const step = useMoves[i - 1];
+          const prevEval = evalsByPly[i - 1];
+          const bestMoveUci = prevEval.top.bestMove || null;
+          const bestMoveSan = bestMoveUci ? uciLineToSan(useFens[i - 1], [bestMoveUci], 1)[0] ?? null : null;
+          const isBook =
+            useFens[0] === DEFAULT_POSITION &&
+            isOpeningBookPrefix(useMoves.slice(0, i).map((m) => m.san));
+
+          const reviewed = classifyEvaluatedMove({
+            ply: i,
+            san: step.san,
+            uci: step.uci,
+            from: step.from,
+            to: step.to,
+            fenBefore: useFens[i - 1],
+            fenAfter: fenAtPly,
+            moverColor: step.color,
+            bestMoveUci,
+            bestMoveSan,
+            evalBeforeCp: prevEval.top.scoreCp,
+            evalBeforeMate: prevEval.top.mate,
+            secondBestCp: prevEval.secondCp,
+            evalAfterCp: topEval.scoreCp,
+            evalAfterMate: topEval.mate,
+            isBookMove: isBook,
+          });
+
+          nextReviewMap[i] = reviewed;
+          setReviewMap({ ...nextReviewMap });
+          setReviewProgress({ done: i, total: useMoves.length });
+        }
+      }
+
+      setPlyEvalCache((prev) => ({ ...prev, ...nextCache }));
+      setReviewingGame(false);
+      setReviewProgress(null);
+
+      if (!reviewCancelRef.current) {
+        pushToast(`Đã hoàn tất đánh giá ${useMoves.length} nước đi!`, 'success');
+      }
+    },
+    [fens, moves, analyze, stop, pushToast],
+  );
+
+  // Trigger live Stockfish analysis for currentFen (skipped while full game review is running)
   useEffect(() => {
+    if (reviewingGame) return;
     if (!engineEnabled) {
       stop();
       setAnalyzing(false);
@@ -118,10 +296,50 @@ export function AnalysisClient() {
           if (!cancelled) setEvalLines(lines);
         },
       }).then((finalLines) => {
-        if (!cancelled) {
-          setEvalLines(finalLines);
-          setAnalyzing(false);
-        }
+        if (cancelled) return;
+        setEvalLines(finalLines);
+        setAnalyzing(false);
+
+        const top = finalLines[0];
+        if (!top) return;
+        const secondCp = finalLines[1]?.scoreCp ?? null;
+        setPlyEvalCache((prev) => {
+          const next = { ...prev, [currentPly]: { top, secondCp } };
+
+          // Live auto-classify the move that reached currentPly if we already have ply-1 evaluated
+          if (currentPly > 0 && prev[currentPly - 1] && moves[currentPly - 1]) {
+            const step = moves[currentPly - 1];
+            const beforeEval = prev[currentPly - 1];
+            const bestMoveUci = beforeEval.top.bestMove || null;
+            const bestMoveSan = bestMoveUci ? uciLineToSan(fens[currentPly - 1], [bestMoveUci], 1)[0] ?? null : null;
+            const isBook =
+              fens[0] === DEFAULT_POSITION &&
+              isOpeningBookPrefix(moves.slice(0, currentPly).map((m) => m.san));
+
+            const classified = classifyEvaluatedMove({
+              ply: currentPly,
+              san: step.san,
+              uci: step.uci,
+              from: step.from,
+              to: step.to,
+              fenBefore: fens[currentPly - 1],
+              fenAfter: currentFen,
+              moverColor: step.color,
+              bestMoveUci,
+              bestMoveSan,
+              evalBeforeCp: beforeEval.top.scoreCp,
+              evalBeforeMate: beforeEval.top.mate,
+              secondBestCp: beforeEval.secondCp,
+              evalAfterCp: top.scoreCp,
+              evalAfterMate: top.mate,
+              isBookMove: isBook,
+            });
+
+            setReviewMap((rm) => (rm[currentPly] ? rm : { ...rm, [currentPly]: classified }));
+          }
+
+          return next;
+        });
       });
     }, 150);
 
@@ -130,11 +348,11 @@ export function AnalysisClient() {
       clearTimeout(timer);
       stop();
     };
-  }, [currentFen, engineEnabled, analyze, stop]);
+  }, [currentFen, currentPly, engineEnabled, reviewingGame, analyze, stop, fens, moves]);
 
   // Share active board state with AI Coach
   useEffect(() => {
-    const top = evalLines[0];
+    const top = evalLines[0] ?? plyEvalCache[currentPly]?.top;
     setBoardState({
       fen: currentFen,
       movesSan: movesSan.slice(0, currentPly),
@@ -142,7 +360,7 @@ export function AnalysisClient() {
       bestMoveUci: top?.bestMove ?? null,
       pageLabel: 'Bàn cờ phân tích Stockfish',
     });
-  }, [currentFen, movesSan, currentPly, evalLines, setBoardState]);
+  }, [currentFen, movesSan, currentPly, evalLines, plyEvalCache, setBoardState]);
 
   // Query Syzygy Tablebase automatically when <= 7 pieces remain
   useEffect(() => {
@@ -173,8 +391,21 @@ export function AnalysisClient() {
     return () => window.removeEventListener('keydown', onKey);
   }, [fens.length]);
 
-  const handleBoardMove = (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => {
-    const chess = new Chess(currentFen);
+  useEffect(() => {
+    return () => {
+      reviewCancelRef.current = true;
+    };
+  }, []);
+
+  const playMoveAtPly = (
+    plyIndex: number,
+    from: Square,
+    to: Square,
+    promotion?: Exclude<PieceSymbol, 'p' | 'k'>,
+  ) => {
+    const baseFen = fens[plyIndex];
+    if (!baseFen) return false;
+    const chess = new Chess(baseFen);
     let moved = null;
     try {
       moved = chess.move({ from, to, promotion: promotion ?? 'q' });
@@ -183,15 +414,44 @@ export function AnalysisClient() {
     }
     if (!moved) return false;
 
-    const nextFens = [...fens.slice(0, currentPly + 1), chess.fen()];
-    const nextMoves = [...movesSan.slice(0, currentPly), moved.san];
+    const nextFens = [...fens.slice(0, plyIndex + 1), chess.fen()];
+    const nextStep: MoveStep = {
+      san: moved.san,
+      uci: `${moved.from}${moved.to}${moved.promotion ?? ''}`,
+      from: moved.from,
+      to: moved.to,
+      color: moved.color,
+    };
+    const nextMoves = [...moves.slice(0, plyIndex), nextStep];
+
+    // Prune stale reviews beyond the branched ply
+    setReviewMap((prev) => {
+      const cleaned: Record<number, AnalyzedMove> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const n = Number(k);
+        if (n <= plyIndex) cleaned[n] = v;
+      }
+      return cleaned;
+    });
+    setPlyEvalCache((prev) => {
+      const cleaned: Record<number, { top: EngineEval; secondCp: number | null }> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const n = Number(k);
+        if (n <= plyIndex) cleaned[n] = v;
+      }
+      return cleaned;
+    });
+
     setFens(nextFens);
-    setMovesSan(nextMoves);
+    setMoves(nextMoves);
     setCurrentPly(nextFens.length - 1);
     setImportError(null);
     playChessSound(moved.captured ? 'capture' : 'move', progress.soundEnabled);
     return true;
   };
+
+  const handleBoardMove = (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) =>
+    playMoveAtPly(currentPly, from, to, promotion);
 
   const applyFenImport = () => {
     const created = safeCreateGame(fenInput);
@@ -199,76 +459,181 @@ export function AnalysisClient() {
       setImportError(created.error);
       return;
     }
+    reviewCancelRef.current = true;
+    setReviewingGame(false);
+    setReviewProgress(null);
     setImportError(null);
     setFens([created.game.fen()]);
-    setMovesSan([]);
+    setMoves([]);
+    setReviewMap({});
+    setPlyEvalCache({});
     setCurrentPly(0);
     pushToast('Đã nạp thế cờ FEN thành công.', 'success');
   };
 
   const applyPgnImport = () => {
-    const parsed = safeLoadPgn(pgnInput);
-    if (!parsed.ok) {
-      setImportError(parsed.error);
-      return;
+    const loaded = loadParsedGame(pgnInput);
+    if (loaded) {
+      pushToast(`Đã nạp PGN (${loaded.moves.length} nước đi). Bấm "Đánh giá toàn ván" để xem Thiên tài/Sai lầm!`, 'success');
     }
-    setImportError(null);
-    setFens(parsed.fens);
-    setMovesSan(parsed.moves.map((m) => m.san));
-    setCurrentPly(parsed.fens.length - 1);
-    pushToast(`Đã nạp PGN (${parsed.moves.length} nước đi).`, 'success');
   };
 
-  const topEval = evalLines[0];
-  const bestMoveArrows: BoardArrow[] = useMemo(() => {
-    if (!engineEnabled || !topEval?.bestMove) return [];
-    const parts = uciToMoveParts(topEval.bestMove);
-    if (!parts) return [];
-    return [{ from: parts.from as Square, to: parts.to as Square, color: 'rgba(16, 185, 129, 0.88)' }];
+  const topEval = evalLines[0] ?? plyEvalCache[currentPly]?.top;
+  const activeMove = currentPly > 0 ? moves[currentPly - 1] : null;
+  const activeReview = currentPly > 0 ? reviewMap[currentPly] ?? null : null;
+
+  const boardArrows: BoardArrow[] = useMemo(() => {
+    const list: BoardArrow[] = [];
+    if (engineEnabled && topEval?.bestMove) {
+      const parts = uciToMoveParts(topEval.bestMove);
+      if (parts) {
+        list.push({ from: parts.from as Square, to: parts.to as Square, color: 'rgba(16, 185, 129, 0.88)' });
+      }
+    }
+    return list;
   }, [engineEnabled, topEval]);
 
-  const displayMoves: DisplayMove[] = movesSan.map((san, idx) => ({ san, ply: idx + 1 }));
+  const displayMoves: DisplayMove[] = useMemo(
+    () =>
+      moves.map((m, idx) => ({
+        san: m.san,
+        ply: idx + 1,
+        quality: reviewMap[idx + 1]?.quality,
+      })),
+    [moves, reviewMap],
+  );
+
+  const reviewedList = useMemo(
+    () => Object.values(reviewMap).sort((a, b) => a.ply - b.ply),
+    [reviewMap],
+  );
+
+  const reviewSummary = useMemo(
+    () => (reviewedList.length > 0 ? summarizeGameReview(reviewedList) : null),
+    [reviewedList],
+  );
+
+  const jumpToQuality = (quality: MoveQuality, color?: 'w' | 'b') => {
+    const matches = reviewedList.filter(
+      (r) => r.quality === quality && (!color || r.moverColor === color),
+    );
+    if (matches.length === 0) return;
+    const next = matches.find((m) => m.ply > currentPly) ?? matches[0];
+    setCurrentPly(next.ply);
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--cv-ink)]">
-            Bàn Cờ Phân Tích Stockfish
+            Bàn Cờ Phân Tích &amp; Đánh Giá Nước Đi
           </h1>
           <p className="text-sm text-[var(--cv-ink-muted)]">
-            {opening ? `${opening.eco} — ${opening.nameVi}` : 'Đánh giá thời gian thực MultiPV Top 3, nhập/xuất FEN & PGN và tự động tra Syzygy Tablebase ≤ 7 quân.'}
+            {opening
+              ? `${opening.eco} — ${opening.nameVi}`
+              : 'Phân loại 10 cấp nước đi (Thiên tài !!, Tuyệt vời !, Tốt nhất, Sách, Chưa chuẩn, Sai lầm, Bỏ lỡ, Ngớ ngẩn ??), Stockfish MultiPV & Syzygy Tablebase.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {reviewingGame ? (
+            <button
+              type="button"
+              onClick={() => {
+                reviewCancelRef.current = true;
+                stop();
+                setReviewingGame(false);
+                setReviewProgress(null);
+              }}
+              className="px-4 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 bg-[var(--cv-danger)] text-white cursor-pointer"
+            >
+              <StopIcon className="w-3.5 h-3.5 fill-current" />
+              <span>
+                Dừng ({reviewProgress?.done ?? 0}/{reviewProgress?.total ?? 0})
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void runFullGameReview()}
+              disabled={moves.length === 0}
+              className="cv-btn-primary px-4 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Đánh giá toàn ván ({moves.length})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const loaded = loadParsedGame(SAMPLE_REVIEW_PGN);
+              if (loaded) {
+                void runFullGameReview(loaded.fens, loaded.moves);
+              }
+            }}
+            className="cv-btn-secondary px-3 py-2 rounded-xl text-xs font-medium min-h-[44px] cursor-pointer"
+          >
+            Ván mẫu Thiên tài !!
+          </button>
+
           <button
             type="button"
             onClick={() => setEngineEnabled((e) => !e)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
-              engineEnabled ? 'cv-btn-primary' : 'cv-btn-secondary'
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
+              engineEnabled ? 'cv-btn-secondary border-[var(--cv-emerald)]/60 text-[var(--cv-emerald)]' : 'cv-btn-secondary'
             }`}
           >
             <Cpu className="w-4 h-4" />
             <span>Stockfish: {engineEnabled ? 'BẬT' : 'TẮT'}</span>
           </button>
+
           <button
             type="button"
             onClick={() => {
+              reviewCancelRef.current = true;
+              setReviewingGame(false);
+              setReviewProgress(null);
               setFens([SAMPLE_ENDGAME_FEN]);
-              setMovesSan([]);
+              setMoves([]);
+              setReviewMap({});
+              setPlyEvalCache({});
               setCurrentPly(0);
               setImportError(null);
             }}
             className="cv-btn-secondary px-3 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer"
           >
-            Thử tàn cuộc Tablebase
+            Thử Tablebase
           </button>
         </div>
       </div>
 
+      {/* Review progress bar */}
+      {reviewingGame && reviewProgress && (
+        <div className="cv-panel rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--cv-emerald)] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+              Đang phân tích &amp; chấm điểm từng nước đi bằng Stockfish...
+            </span>
+            <span className="font-mono tabular-nums text-[var(--cv-ink-muted)]">
+              {reviewProgress.done} / {reviewProgress.total}
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[var(--cv-surface-2)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--cv-emerald)] transition-all duration-200"
+              style={{
+                width: `${Math.round((reviewProgress.done / Math.max(1, reviewProgress.total)) * 100)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-[minmax(0,580px)_1fr] gap-6 items-start">
-        {/* Left: Eval Bar + Board + Stepper */}
+        {/* Left: Eval Bar + Board + Move Review Banner + Stepper */}
         <div className="space-y-3">
           <div className="flex gap-2.5 items-stretch">
             <EvalBar
@@ -283,12 +648,80 @@ export function AnalysisClient() {
                 orientation={orientation}
                 theme={progress.boardTheme}
                 showCoordinates={progress.showCoordinates}
-                arrows={bestMoveArrows}
+                lastMove={activeMove ? { from: activeMove.from, to: activeMove.to } : null}
+                moveBadge={
+                  activeReview
+                    ? { square: activeReview.to, quality: activeReview.quality }
+                    : null
+                }
+                arrows={boardArrows}
                 onMove={handleBoardMove}
               />
             </div>
           </div>
 
+          {/* Active Move Classification Banner */}
+          {activeReview && (
+            <div className="cv-panel rounded-xl p-3 flex items-start gap-3">
+              <span
+                className="inline-flex items-center justify-center min-w-[34px] h-[34px] px-1.5 rounded-full text-sm font-extrabold shadow-sm shrink-0 mt-0.5"
+                style={{
+                  backgroundColor: MOVE_QUALITY_META[activeReview.quality].badgeBg,
+                  color: MOVE_QUALITY_META[activeReview.quality].badgeText,
+                }}
+              >
+                {MOVE_QUALITY_META[activeReview.quality].symbol}
+              </span>
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-[var(--cv-ink)]">
+                      {Math.ceil(activeReview.ply / 2)}
+                      {activeReview.moverColor === 'w' ? '. ' : '... '}
+                      {activeReview.san}
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${MOVE_QUALITY_META[activeReview.quality].colorClass}`}
+                    >
+                      {MOVE_QUALITY_META[activeReview.quality].labelVi}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--cv-ink-muted)]">
+                    Chính xác: {activeReview.accuracy}%
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--cv-ink-secondary)] leading-relaxed">
+                  {activeReview.commentVi}
+                </p>
+                {activeReview.bestMoveUci &&
+                  activeReview.bestMoveSan &&
+                  activeReview.quality !== 'best' &&
+                  activeReview.quality !== 'brilliant' &&
+                  activeReview.quality !== 'great' &&
+                  activeReview.quality !== 'book' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevPly = activeReview.ply - 1;
+                        const parts = uciToMoveParts(activeReview.bestMoveUci!);
+                        if (!parts) return;
+                        playMoveAtPly(
+                          prevPly,
+                          parts.from as Square,
+                          parts.to as Square,
+                          parts.promotion as Exclude<PieceSymbol, 'p' | 'k'> | undefined,
+                        );
+                      }}
+                      className="text-xs font-semibold text-[var(--cv-emerald)] hover:underline cursor-pointer"
+                    >
+                      → Thử đi nước tốt nhất ({activeReview.bestMoveSan})
+                    </button>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {/* Stepper controls */}
           <div className="cv-panel rounded-xl p-2 flex items-center justify-between gap-1">
             <div className="flex items-center gap-1">
               <button
@@ -340,8 +773,13 @@ export function AnalysisClient() {
               <button
                 type="button"
                 onClick={() => {
+                  reviewCancelRef.current = true;
+                  setReviewingGame(false);
+                  setReviewProgress(null);
                   setFens([DEFAULT_POSITION]);
-                  setMovesSan([]);
+                  setMoves([]);
+                  setReviewMap({});
+                  setPlyEvalCache({});
                   setCurrentPly(0);
                   setImportError(null);
                 }}
@@ -354,8 +792,126 @@ export function AnalysisClient() {
           </div>
         </div>
 
-        {/* Right: MultiPV Engine Lines + Tablebase + Moves + FEN/PGN */}
+        {/* Right: Game Review Scorecard + MultiPV Engine Lines + Tablebase + Moves + FEN/PGN */}
         <div className="space-y-4">
+          {/* Game Review Summary Scorecard & 10 Move Categories */}
+          <div className="cv-panel rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold text-sm flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[var(--cv-gold)]" />
+                <span>Phân loại nước đi (Game Review)</span>
+              </h2>
+              {reviewSummary && (
+                <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+                  <span className="px-2 py-0.5 rounded bg-[var(--cv-surface-2)] text-[var(--cv-ink)] font-bold">
+                    Trắng: {reviewSummary.whiteAccuracy}%
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[var(--cv-surface-2)] text-[var(--cv-ink)] font-bold">
+                    Đen: {reviewSummary.blackAccuracy}%
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Inline SVG Eval Swing Graph when game has reviewed moves */}
+            {reviewedList.length >= 2 && (
+              <div className="cv-panel-subtle rounded-xl p-2">
+                <svg
+                  viewBox="0 0 320 58"
+                  className="w-full h-14 overflow-visible"
+                  role="img"
+                  aria-label="Biểu đồ ưu thế theo nước đi"
+                >
+                  <line x1="0" y1="29" x2="320" y2="29" stroke="var(--cv-border-strong)" strokeDasharray="3 3" />
+                  <polyline
+                    fill="none"
+                    stroke="var(--cv-emerald)"
+                    strokeWidth="2"
+                    points={reviewedList
+                      .map((r, idx) => {
+                        const x = (idx / Math.max(1, reviewedList.length - 1)) * 312 + 4;
+                        const pct = evalToWhiteWinPercent(r.evalAfterCp, r.evalAfterMate);
+                        const y = 54 - (pct / 100) * 50;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                  />
+                  {reviewedList.map((r, idx) => {
+                    const x = (idx / Math.max(1, reviewedList.length - 1)) * 312 + 4;
+                    const pct = evalToWhiteWinPercent(r.evalAfterCp, r.evalAfterMate);
+                    const y = 54 - (pct / 100) * 50;
+                    const isNotable =
+                      r.quality === 'brilliant' ||
+                      r.quality === 'great' ||
+                      r.quality === 'blunder' ||
+                      r.quality === 'miss' ||
+                      r.ply === currentPly;
+                    if (!isNotable) return null;
+                    return (
+                      <circle
+                        key={r.ply}
+                        cx={x}
+                        cy={y}
+                        r={r.ply === currentPly ? 4.5 : 3.2}
+                        fill={MOVE_QUALITY_META[r.quality].badgeBg}
+                        stroke="#ffffff"
+                        strokeWidth={r.ply === currentPly ? 1.5 : 0.8}
+                        className="cursor-pointer"
+                        onClick={() => setCurrentPly(r.ply)}
+                      >
+                        <title>
+                          {r.san} — {MOVE_QUALITY_META[r.quality].labelVi} ({MOVE_QUALITY_META[r.quality].symbol})
+                        </title>
+                      </circle>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+
+            {/* Full 10 Move Categories Grid (Click to jump to move) */}
+            <div className="grid grid-cols-2 gap-1.5 text-xs">
+              {MOVE_QUALITY_ORDER.map((q) => {
+                const meta = MOVE_QUALITY_META[q];
+                const wCount = reviewSummary?.whiteCounts[q] ?? 0;
+                const bCount = reviewSummary?.blackCounts[q] ?? 0;
+                const hasAny = wCount + bCount > 0;
+                return (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={!hasAny}
+                    onClick={() => jumpToQuality(q)}
+                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 border border-[var(--cv-border)] text-left transition-colors ${
+                      hasAny
+                        ? 'bg-[var(--cv-surface-2)]/70 hover:border-[var(--cv-emerald)] cursor-pointer'
+                        : 'bg-[var(--cv-surface)]/40 opacity-65 cursor-default'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-full text-[10px] font-extrabold shrink-0"
+                        style={{ backgroundColor: meta.badgeBg, color: meta.badgeText }}
+                      >
+                        {meta.symbol}
+                      </span>
+                      <span className="truncate font-medium text-[var(--cv-ink)]">{meta.labelVi}</span>
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--cv-ink-muted)] shrink-0">
+                      {wCount} / {bCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {!reviewSummary && (
+              <p className="text-[11px] text-[var(--cv-ink-muted)]">
+                Đi quân trên bàn cờ hoặc bấm <strong>Ván mẫu Thiên tài !!</strong> / <strong>Đánh giá toàn ván</strong> để chấm điểm tự động từng nước đi (Trắng / Đen).
+              </p>
+            )}
+          </div>
+
           {/* Engine Lines */}
           <div className="cv-panel rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
@@ -364,7 +920,13 @@ export function AnalysisClient() {
                 <span>Phân tích Stockfish (Top 3 nhánh)</span>
               </h2>
               <span className="font-mono text-xs text-[var(--cv-ink-muted)] tabular-nums">
-                {analyzing ? 'Đang tính...' : topEval ? `Độ sâu ${topEval.depth}` : 'Sẵn sàng'}
+                {reviewingGame
+                  ? 'Đang đánh giá toàn ván...'
+                  : analyzing
+                    ? 'Đang tính...'
+                    : topEval
+                      ? `Độ sâu ${topEval.depth}`
+                      : 'Sẵn sàng'}
               </span>
             </div>
 
@@ -427,7 +989,12 @@ export function AnalysisClient() {
                       type="button"
                       onClick={() => {
                         const parts = uciToMoveParts(m.uci);
-                        if (parts) handleBoardMove(parts.from as Square, parts.to as Square, parts.promotion as Exclude<PieceSymbol, 'p' | 'k'> | undefined);
+                        if (parts)
+                          handleBoardMove(
+                            parts.from as Square,
+                            parts.to as Square,
+                            parts.promotion as Exclude<PieceSymbol, 'p' | 'k'> | undefined,
+                          );
                       }}
                       className="cv-panel-subtle px-2.5 py-1.5 rounded-lg font-mono text-xs hover:border-[var(--cv-emerald)] cursor-pointer"
                     >
@@ -446,9 +1013,9 @@ export function AnalysisClient() {
           {/* Move List */}
           <div className="cv-panel rounded-2xl p-4">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--cv-ink-muted)] mb-2">
-              Danh sách nước đi ({movesSan.length})
+              Danh sách nước đi ({moves.length})
             </h2>
-            <MoveList moves={displayMoves} currentPly={currentPly} onSelectPly={setCurrentPly} maxHeightClass="max-h-[180px]" />
+            <MoveList moves={displayMoves} currentPly={currentPly} onSelectPly={setCurrentPly} maxHeightClass="max-h-[200px]" />
           </div>
 
           {/* FEN & PGN Import/Export */}

@@ -69,10 +69,12 @@ export function MoveList({
                 <span>{m.san}</span>
                 {m.quality && (
                   <span
-                    className={`text-[10px] font-bold ${
-                      m.ply === currentPly ? 'text-white' : MOVE_QUALITY_META[m.quality].colorClass
-                    }`}
-                    title={MOVE_QUALITY_META[m.quality].labelVi}
+                    className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1 rounded-full text-[10px] font-extrabold leading-none shadow-sm shrink-0"
+                    style={{
+                      backgroundColor: MOVE_QUALITY_META[m.quality].badgeBg,
+                      color: MOVE_QUALITY_META[m.quality].badgeText,
+                    }}
+                    title={`${MOVE_QUALITY_META[m.quality].labelVi} (${MOVE_QUALITY_META[m.quality].symbol})`}
                   >
                     {MOVE_QUALITY_META[m.quality].symbol}
                   </span>

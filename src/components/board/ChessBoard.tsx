@@ -12,6 +12,7 @@ import {
 import { PieceSvg } from './PieceSvg';
 import { PromotionModal } from './PromotionModal';
 import { getLegalTargets, isPromotionMove } from '@/lib/chess/rules';
+import { MOVE_QUALITY_META, type MoveQuality } from '@/lib/chess/classifier';
 
 export interface BoardArrow {
   from: Square;
@@ -27,6 +28,7 @@ interface ChessBoardProps {
   theme?: BoardThemeKey;
   showCoordinates?: boolean;
   lastMove?: { from: Square; to: Square } | null;
+  moveBadge?: { square: Square; quality: MoveQuality } | null;
   arrows?: BoardArrow[];
   hintSquares?: Square[];
   onMove?: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => boolean | void;
@@ -42,6 +44,7 @@ export function ChessBoard({
   theme = 'emerald',
   showCoordinates = true,
   lastMove = null,
+  moveBadge = null,
   arrows = [],
   hintSquares = [],
   onMove,
@@ -312,6 +315,19 @@ export function ChessBoard({
                 <div className="w-[86%] h-[86%] z-10 transition-transform duration-100">
                   <PieceSvg type={piece.type} color={piece.color} />
                 </div>
+              )}
+
+              {moveBadge && moveBadge.square === sq && (
+                <span
+                  className="absolute -top-1 -right-1 z-20 min-w-[22px] h-[22px] sm:min-w-[26px] sm:h-[26px] px-1 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-extrabold leading-none shadow-md ring-2 ring-black/35 pointer-events-none select-none"
+                  style={{
+                    backgroundColor: MOVE_QUALITY_META[moveBadge.quality].badgeBg,
+                    color: MOVE_QUALITY_META[moveBadge.quality].badgeText,
+                  }}
+                  title={`${MOVE_QUALITY_META[moveBadge.quality].labelVi} (${MOVE_QUALITY_META[moveBadge.quality].symbol})`}
+                >
+                  {MOVE_QUALITY_META[moveBadge.quality].symbol}
+                </span>
               )}
 
               {showCoordinates && col === 0 && (

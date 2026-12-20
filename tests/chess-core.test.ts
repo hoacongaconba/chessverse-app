@@ -7,7 +7,13 @@ import {
   safeCreateGame,
 } from '@/lib/chess/rules';
 import { safeLoadPgn } from '@/lib/chess/notation';
-import { classifyMoveDelta } from '@/lib/chess/classifier';
+import {
+  MOVE_QUALITY_META,
+  MOVE_QUALITY_ORDER,
+  classifyEvaluatedMove,
+  classifyMoveDelta,
+  summarizeGameReview,
+} from '@/lib/chess/classifier';
 
 describe('Chess Core Rules & Safety', () => {
   it('loads valid FEN and rejects malformed FEN without throwing', () => {
@@ -99,5 +105,122 @@ describe('Chess Core Rules & Safety', () => {
     expect(classifyMoveDelta(85, false)).toBe('inaccuracy');
     expect(classifyMoveDelta(170, false)).toBe('mistake');
     expect(classifyMoveDelta(350, false)).toBe('blunder');
+  });
+
+  it('classifies all 10 Chess.com-style move categories including Brilliant, Great, Book, Miss, and Blunder', () => {
+    expect(MOVE_QUALITY_ORDER).toHaveLength(10);
+    for (const q of MOVE_QUALITY_ORDER) {
+      expect(MOVE_QUALITY_META[q].labelVi.length).toBeGreaterThan(0);
+      expect(MOVE_QUALITY_META[q].symbol.length).toBeGreaterThan(0);
+    }
+
+    // 1. Morphy's Opera Game 16. Qb8+!! (Queen sacrifice forcing 16...Nxb8 17. Rd8#)
+    const morphyBefore = '4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16';
+    const morphyAfter = '1Q2kb1r/p2n1ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 b k - 2 16';
+    const brilliant = classifyEvaluatedMove({
+      ply: 31,
+      san: 'Qb8+',
+      uci: 'b3b8',
+      from: 'b3',
+      to: 'b8',
+      fenBefore: morphyBefore,
+      fenAfter: morphyAfter,
+      moverColor: 'w',
+      bestMoveUci: 'b3b8',
+      bestMoveSan: 'Qb8+',
+      evalBeforeCp: 10000,
+      evalBeforeMate: 2,
+      secondBestCp: 100,
+      evalAfterCp: 10000,
+      evalAfterMate: 1,
+    });
+    expect(brilliant.quality).toBe('brilliant');
+    expect(brilliant.accuracy).toBe(100);
+
+    // 2. Book move
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const book = classifyEvaluatedMove({
+      ply: 1,
+      san: 'e4',
+      uci: 'e2e4',
+      from: 'e2',
+      to: 'e4',
+      fenBefore: startFen,
+      fenAfter: afterE4,
+      moverColor: 'w',
+      bestMoveUci: 'e2e4',
+      evalBeforeCp: 20,
+      evalBeforeMate: null,
+      evalAfterCp: 20,
+      evalAfterMate: null,
+      isBookMove: true,
+    });
+    expect(book.quality).toBe('book');
+
+    // 3. Great move (only winning move with >= 150 cp gap over 2nd best)
+    const great = classifyEvaluatedMove({
+      ply: 5,
+      san: 'e4',
+      uci: 'e2e4',
+      from: 'e2',
+      to: 'e4',
+      fenBefore: startFen,
+      fenAfter: afterE4,
+      moverColor: 'w',
+      bestMoveUci: 'e2e4',
+      evalBeforeCp: 220,
+      evalBeforeMate: null,
+      secondBestCp: 20,
+      evalAfterCp: 220,
+      evalAfterMate: null,
+    });
+    expect(great.quality).toBe('great');
+
+    // 4. Miss (had winning advantage >= 260 cp, dropped to equality ~20 cp)
+    const miss = classifyEvaluatedMove({
+      ply: 7,
+      san: 'e4',
+      uci: 'e2e4',
+      from: 'e2',
+      to: 'e4',
+      fenBefore: startFen,
+      fenAfter: afterE4,
+      moverColor: 'w',
+      bestMoveUci: 'd2d4',
+      bestMoveSan: 'd4',
+      evalBeforeCp: 340,
+      evalBeforeMate: null,
+      evalAfterCp: 20,
+      evalAfterMate: null,
+    });
+    expect(miss.quality).toBe('miss');
+
+    // 5. Blunder (black drops from equal to -400 cp)
+    const blunder = classifyEvaluatedMove({
+      ply: 8,
+      san: 'e5',
+      uci: 'e7e5',
+      from: 'e7',
+      to: 'e5',
+      fenBefore: afterE4,
+      fenAfter: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+      moverColor: 'b',
+      bestMoveUci: 'c7c5',
+      bestMoveSan: 'c5',
+      evalBeforeCp: 10,
+      evalBeforeMate: null,
+      evalAfterCp: 420,
+      evalAfterMate: null,
+    });
+    expect(blunder.quality).toBe('blunder');
+
+    const summary = summarizeGameReview([book, great, brilliant, miss, blunder]);
+    expect(summary.whiteCounts.brilliant).toBe(1);
+    expect(summary.whiteCounts.book).toBe(1);
+    expect(summary.whiteCounts.great).toBe(1);
+    expect(summary.whiteCounts.miss).toBe(1);
+    expect(summary.blackCounts.blunder).toBe(1);
+    expect(summary.whiteAccuracy).toBeGreaterThan(summary.blackAccuracy);
   });
 });
