@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Check, UserPlus } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/ui/ToastProvider';
+import { SocialAuthButtons } from './SocialAuthButtons';
 
 export function RegisterClient() {
   const router = useRouter();
@@ -59,6 +60,8 @@ export function RegisterClient() {
             {error}
           </div>
         )}
+
+        <SocialAuthButtons mode="register" />
 
         <div className="space-y-1.5">
           <label htmlFor="reg-name" className="text-xs font-medium text-[var(--cv-ink-muted)] block">

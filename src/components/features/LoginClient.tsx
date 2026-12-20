@@ -1,11 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Crown, Eye, EyeOff, LogIn, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/ui/ToastProvider';
+import { SocialAuthButtons } from './SocialAuthButtons';
+
+const OAUTH_ERROR_LABELS: Record<string, string> = {
+  cancelled: 'Bạn đã hủy quá trình xác thực mạng xã hội.',
+  invalid_state: 'Phiên xác thực OAuth đã hết hạn, vui lòng thử lại.',
+  not_configured: 'Nhà cung cấp OAuth này chưa được cấu hình Client ID/Secret trên máy chủ.',
+  exchange_failed: 'Không thể kết nối xác thực lúc này, vui lòng thử lại sau.',
+  invalid_provider: 'Nhà cung cấp đăng nhập không hợp lệ.',
+};
 
 export function LoginClient() {
   const router = useRouter();
@@ -17,6 +26,15 @@ export function LoginClient() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const oauthErr = params.get('oauth_error');
+    if (oauthErr) {
+      setError(OAUTH_ERROR_LABELS[oauthErr] ?? 'Đăng nhập mạng xã hội thất bại.');
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,6 +101,8 @@ export function LoginClient() {
             {error}
           </div>
         )}
+
+        <SocialAuthButtons mode="login" />
 
         <div className="space-y-1.5">
           <label htmlFor="login-email" className="text-xs font-medium text-[var(--cv-ink-muted)] block">

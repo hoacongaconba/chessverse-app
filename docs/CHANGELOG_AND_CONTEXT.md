@@ -19,6 +19,12 @@
 
 ## Dòng thời gian Thay đổi (Mới nhất → Cũ nhất)
 
+### 2026-12-21 — Đăng ký / Đăng nhập Mạng xã hội OAuth 2.0 + PKCE (Google, Facebook, GitHub, Discord, Lichess)
+- Xây dựng lõi OAuth 2.0 + PKCE S256 thuần Node `crypto` (`src/lib/server/oauth.ts`, không cài thêm thư viện ngoài) với cookie CSRF `cv_oauth_state` ký HMAC-SHA256 `HttpOnly` + `timingSafeEqual`.
+- Bổ sung 2 route động: `/api/auth/oauth/[provider]` và `/api/auth/oauth/[provider]/callback`, nâng cấp `/api/auth/providers`.
+- **Lichess OAuth 2.0 + PKCE** chạy trực tiếp ngay lập tức **không cần đăng ký key/secret** và tự nhập Elo thật từ tài khoản Lichess; **Google, Facebook, GitHub, Discord** tự động kích hoạt ngay khi thêm `*_CLIENT_ID` & `*_CLIENT_SECRET` trên Vercel.
+- Thêm `SocialAuthButtons.tsx` vào cả `/login` và `/register` kèm kiểm thử tự động trong `tests/auth-account.test.ts`.
+
 ### 2026-12-21 — Hệ thống 10 cấp phân loại nước đi & Game Review (`bb9e6a8`)
 - **Yêu cầu:** Bổ sung đầy đủ các loại nước đi như Thiên tài (`!!`), Tuyệt vời (`!`), Sai lầm (`?`), Bỏ lỡ (`×`), Ngớ ngẩn (`??`), Sách khai cuộc (`B`)... trên trang phân tích.
 - **Đã triển khai:**

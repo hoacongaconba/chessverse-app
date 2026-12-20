@@ -3,6 +3,14 @@ import { hashPassword, verifyPassword, signSessionToken, verifySessionToken } fr
 import { RateLimiter } from '@/lib/server/rate-limit';
 import { GET as getStats } from '@/app/api/account/stats/route';
 import { POST as syncGuest } from '@/app/api/account/sync/route';
+import { GET as getProviders } from '@/app/api/auth/providers/route';
+import { GET as startOAuth } from '@/app/api/auth/oauth/[provider]/route';
+import {
+  buildAuthorizeUrl,
+  createPkcePair,
+  signOAuthStateCookie,
+  verifyOAuthStateCookie,
+} from '@/lib/server/oauth';
 import { NextRequest } from 'next/server';
 
 describe('OWASP Auth, Session Security & Account Guardrails', () => {
@@ -53,5 +61,54 @@ describe('OWASP Auth, Session Security & Account Guardrails', () => {
     });
     const syncRes = await syncGuest(syncReq);
     expect(syncRes.status).toBe(403);
+  });
+
+  it('supports OAuth 2.0 + PKCE for Google, Facebook, GitHub, Discord, and zero-key Lichess', async () => {
+    const provRes = await getProviders();
+    expect(provRes.status).toBe(200);
+    const provJson = await provRes.json();
+    expect(provJson.lichess).toBe(true);
+    expect(provJson.demo).toBe(true);
+    expect(typeof provJson.google).toBe('boolean');
+    expect(typeof provJson.facebook).toBe('boolean');
+    expect(typeof provJson.github).toBe('boolean');
+    expect(typeof provJson.discord).toBe('boolean');
+
+    // PKCE S256 & tamper-proof signed state cookie
+    const pkce = createPkcePair();
+    expect(pkce.codeVerifier.length).toBeGreaterThanOrEqual(43);
+    expect(pkce.codeChallenge).not.toBe(pkce.codeVerifier);
+
+    const signed = signOAuthStateCookie({
+      provider: 'lichess',
+      state: 'abc123state',
+      codeVerifier: pkce.codeVerifier,
+      exp: Math.floor(Date.now() / 1000) + 300,
+    });
+    expect(verifyOAuthStateCookie(signed)?.provider).toBe('lichess');
+    expect(verifyOAuthStateCookie(`${signed.slice(0, -4)}XXXX`)).toBeNull();
+
+    // Lichess authorize URL works out of the box with zero secrets
+    const lichessUrl = buildAuthorizeUrl(
+      'lichess',
+      'https://chessverse-app.vercel.app',
+      'state-xyz',
+      pkce.codeChallenge,
+    );
+    expect(lichessUrl).toContain('https://lichess.org/oauth?');
+    expect(lichessUrl).toContain('code_challenge_method=S256');
+    expect(lichessUrl).toContain(encodeURIComponent('https://chessverse-app.vercel.app/api/auth/oauth/lichess/callback'));
+
+    // Route handler redirects to Lichess & sets HttpOnly cv_oauth_state cookie
+    const lichessReq = new NextRequest('https://chessverse-app.vercel.app/api/auth/oauth/lichess');
+    const lichessRes = await startOAuth(lichessReq, { params: Promise.resolve({ provider: 'lichess' }) });
+    expect(lichessRes.status).toBe(307);
+    expect(lichessRes.headers.get('location')).toContain('https://lichess.org/oauth?');
+    expect(lichessRes.headers.get('set-cookie')).toContain('cv_oauth_state=');
+
+    // Reject unknown provider with 400
+    const badReq = new NextRequest('https://chessverse-app.vercel.app/api/auth/oauth/unknown');
+    const badRes = await startOAuth(badReq, { params: Promise.resolve({ provider: 'unknown' }) });
+    expect(badRes.status).toBe(400);
   });
 });
