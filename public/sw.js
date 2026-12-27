@@ -1,5 +1,5 @@
-const CACHE_NAME = 'chessverse-v1';
-const CORE_ASSETS = ['/', '/play', '/puzzles', '/learn', '/analysis', '/openings', '/offline.html', '/manifest.webmanifest'];
+const CACHE_NAME = 'chessverse-v3';
+const CORE_ASSETS = ['/', '/play', '/puzzles', '/learn', '/analysis', '/openings', '/vault', '/editor', '/arena', '/offline.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

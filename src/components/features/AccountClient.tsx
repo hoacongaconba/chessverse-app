@@ -143,14 +143,18 @@ export function AccountClient() {
           puzzleRushBest: progress.puzzleRushBest,
           coordBest: progress.coordBest,
           games: progress.games,
+          blunderCards: progress.blunderCards,
         }),
       });
-      const data = (await res.json()) as { error?: string; synced?: { games: number; puzzles: number } };
+      const data = (await res.json()) as {
+        error?: string;
+        synced?: { games: number; puzzles: number; blunderCards?: number };
+      };
       if (!res.ok) {
         pushToast(data.error || 'Không thể đồng bộ dữ liệu.', 'error');
       } else {
         pushToast(
-          `Đã đồng bộ ${data.synced?.games ?? 0} ván cờ & ${data.synced?.puzzles ?? 0} câu đố vào tài khoản!`,
+          `Đã đồng bộ ${data.synced?.games ?? 0} ván cờ, ${data.synced?.puzzles ?? 0} câu đố & ${data.synced?.blunderCards ?? 0} thẻ sai lầm!`,
           'success',
         );
         await loadAccountStats();
