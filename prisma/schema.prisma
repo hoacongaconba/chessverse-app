@@ -20,10 +20,11 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  games       GameRecord[]
-  puzzles     PuzzleProgress[]
-  lessons     LessonProgress[]
-  preferences UserPreference?
+  games        GameRecord[]
+  puzzles      PuzzleProgress[]
+  lessons      LessonProgress[]
+  preferences  UserPreference?
+  blunderCards BlunderCard[]
 
   @@map("users")
 }
@@ -183,4 +184,31 @@ model TournamentMatch {
 
   @@index([tournamentId, round])
   @@map("tournament_matches")
+}
+
+model BlunderCard {
+  id            String   @id @default(cuid())
+  userId        String
+  fingerprint   String
+  fenBefore     String
+  moverColor    String   @default("w")
+  playedSan     String   @default("")
+  playedQuality String   @default("blunder") // "mistake" | "miss" | "blunder" | "custom"
+  bestMoveUci   String
+  bestMoveSan   String
+  cpLoss        Int      @default(0)
+  openingName   String   @default("Cờ tiêu chuẩn")
+  sourceLabel   String   @default("Phân tích ván đấu")
+  box           Int      @default(0)
+  nextReviewAt  DateTime @default(now())
+  attempts      Int      @default(0)
+  solvedCount   Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprint])
+  @@index([userId, nextReviewAt])
+  @@map("blunder_cards")
 }

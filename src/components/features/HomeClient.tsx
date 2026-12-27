@@ -18,6 +18,9 @@ import {
   Sparkles,
   Users,
   Shuffle,
+  Archive,
+  PenSquare,
+  Brain,
 } from 'lucide-react';
 import { ChessBoard } from '@/components/board/ChessBoard';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -93,6 +96,24 @@ const QUICK_TOOLS = [
     title: 'Giải Đấu Swiss FIDE',
     desc: 'Tổ chức giải 4–32 kỳ thủ, ghép cặp tự động, tính Buchholz/SB và đấu trực tiếp.',
     icon: Trophy,
+  },
+  {
+    href: '/vault',
+    title: 'Sổ Sai Lầm Cá Nhân (Anki)',
+    desc: 'Tự động gom các nước sai lầm thành thẻ ôn lặp ngắt quãng 6 hộp cho riêng bạn.',
+    icon: Archive,
+  },
+  {
+    href: '/editor',
+    title: 'Bàn Xếp Quân Tự Do',
+    desc: 'Tự xếp mọi thế cờ, kiểm tra luật và gửi 1 chạm sang Phân tích hoặc đấu Bot.',
+    icon: PenSquare,
+  },
+  {
+    href: '/arena',
+    title: 'Đấu Trường Cờ Mù & Trí Nhớ',
+    desc: 'Nhìn thế cờ 5 giây rồi xếp lại và thách đấu Cờ Mù (Blindfold) với 8 Bot.',
+    icon: Brain,
   },
 ];
 

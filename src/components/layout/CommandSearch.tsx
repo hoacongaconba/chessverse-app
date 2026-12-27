@@ -16,6 +16,9 @@ import {
   Users,
   Shuffle,
   Trophy,
+  Archive,
+  PenSquare,
+  Brain,
   X,
 } from 'lucide-react';
 import { BOT_PROFILES } from '@/data/bots';
@@ -35,7 +38,10 @@ const STATIC_ENTRIES: SearchEntry[] = [
   { title: 'Giải Đấu Swiss chuẩn FIDE', subtitle: 'Tạo giải 4–32 kỳ thủ, ghép cặp tự động, Buchholz & đấu trực tiếp', href: '/tournaments', category: 'Giải đấu', icon: Trophy },
   { title: 'Giải đố chiến thuật & Puzzle Rush', subtitle: 'Daily Puzzle Lichess thật, 24+ bài theo chủ đề, Sinh tồn 3 phút', href: '/puzzles', category: 'Chức năng', icon: Puzzle },
   { title: 'Học cờ tương tác & Luyện tọa độ', subtitle: '5 chuyên đề thực hành trên bàn cờ + Coordinate Trainer', href: '/learn', category: 'Chức năng', icon: GraduationCap },
-  { title: 'Bàn cờ phân tích Stockfish & Tablebase', subtitle: 'Eval Bar, Top 3 nước đi, nhập/xuất PGN & FEN, tàn cuộc ≤ 7 quân', href: '/analysis', category: 'Chức năng', icon: Cpu },
+  { title: 'Bàn cờ phân tích Stockfish & Tablebase', subtitle: 'Eval Bar, Game Review 10 cấp, Radar Mối Đe Dọa, Tablebase ≤ 7 quân', href: '/analysis', category: 'Chức năng', icon: Cpu },
+  { title: 'Sổ Sai Lầm Cá Nhân (Spaced Repetition)', subtitle: 'Ôn lặp ngắt quãng kiểu Anki từ chính các nước sai lầm của bạn', href: '/vault', category: 'Phòng tập v3.0', icon: Archive },
+  { title: 'Bàn Xếp Quân Tự Do (Board Editor)', subtitle: 'Xếp mọi thế cờ, kiểm tra luật hợp lệ và gửi sang Phân tích / Bot / Sổ', href: '/editor', category: 'Phòng tập v3.0', icon: PenSquare },
+  { title: 'Đấu Trường Cờ Mù & Trí Nhớ Thế Cờ', subtitle: 'Ghi nhớ thế cờ 5 giây và đấu Cờ Mù (Blindfold) với 8 Bot Stockfish', href: '/arena', category: 'Phòng tập v3.0', icon: Brain },
   { title: 'Thư viện Khai cuộc (Opening Explorer)', subtitle: 'Cây khai cuộc ECO A00–E99 kèm tỷ lệ Thắng/Hòa/Thua Master', href: '/openings', category: 'Tham khảo', icon: BookOpen },
   { title: 'Kho ván đấu Đại kiện tướng', subtitle: 'Carlsen, Kasparov, Fischer, Tal, Lê Quang Liêm...', href: '/masters', category: 'Tham khảo', icon: Crown },
   { title: 'Tin tức Cờ Vua mới nhất', subtitle: 'Cập nhật tự động từ Chess.com News & Lichess Blog', href: '/news', category: 'Tin tức', icon: Newspaper },

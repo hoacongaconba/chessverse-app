@@ -55,7 +55,8 @@
 | **Cờ 960 & Giải Swiss FIDE** | `src/lib/chess/chess960.ts`, `src/lib/chess/swiss.ts` |
 | **Engine Stockfish WASM & Minimax dự phòng** | `src/lib/engine/stockfish-controller.ts`, `src/lib/engine/minimax.ts`, `src/hooks/useChessEngine.ts` |
 | **Bàn cờ SVG, Huy hiệu nước đi & Biên bản** | `src/components/board/ChessBoard.tsx`, `MoveList.tsx`, `EvalBar.tsx`, `board-geometry.ts` |
-| **Bàn phân tích & Game Review toàn ván** | `src/components/features/AnalysisClient.tsx` |
+| **Bàn phân tích, Game Review & Radar Đe Dọa** | `src/components/features/AnalysisClient.tsx`, `src/lib/chess/threat-radar.ts` |
+| **Phòng Tập v3.0 (`/vault`, `/editor`, `/arena`)** | `src/components/features/{VaultClient,EditorClient,ArenaClient}.tsx`, `src/lib/chess/{blunder-vault,board-editor,memory-arena}.ts`, `src/components/board/PiecePalette.tsx`, `src/hooks/useZenMode.ts` |
 | **Chơi Bot / 2P / PvP Online / Cờ 960 / Swiss** | `src/components/features/{PlayClient,RoomsLobbyClient,RoomPlayClient,Chess960Client,TournamentsClient}.tsx` |
 | **Giải đố, Học cờ, Khai cuộc, GM, Tin tức, TV** | `src/components/features/{PuzzlesClient,LearnClient,OpeningsClient,MastersClient,NewsClient,WatchClient}.tsx` |
 | **Auth, Bảo mật, Cache SWR, AI Coach, Rooms** | `src/lib/server/{auth,cache,coach,lichess,prisma,rate-limit,rooms,rss-parser}.ts` |

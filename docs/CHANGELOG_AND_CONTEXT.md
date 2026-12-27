@@ -19,6 +19,16 @@
 
 ## Dòng thời gian Thay đổi (Mới nhất → Cũ nhất)
 
+### 2026-12-27 — ChessVerse v3.0 Đợt 1 (Phòng Tập Đại Kiện Tướng) & OAuth UX Clean
+- **Ẩn tự động nút OAuth chưa gắn key (`SocialAuthButtons.tsx`):** Chỉ hiển thị các nhà cung cấp đang kích hoạt thật (GitHub + Lichess; Google/Facebook/Discord tự động hiện khi thêm biến trên Vercel).
+- **Dual-Schema Prisma `BlunderCard`:** Thêm model `BlunderCard` đồng nhất trên cả `prisma/schema.prisma` (SQLite) & `prisma/schema.postgres.prisma` (PostgreSQL Neon), cùng API `/api/account/blunders` và `/api/account/blunders/[id]` (chống IDOR 404) và tích hợp vào `/api/account/sync`.
+- **Premove + Zen Mode (`Z`):** Nâng cấp `ChessBoard.tsx` + `useZenMode.ts` + `PlayClient.tsx` + `RoomPlayClient.tsx` (đặt trước nước khi đối thủ đang nghĩ, tự tung ra khi tới lượt; chế độ Thiền ẩn toàn bộ thanh thừa).
+- **Sửa Lại Sai Lầm (`Retry Mistakes`) & Radar Mối Đe Dọa (`Threat Radar`) trên `/analysis`:** Luyện sửa trực tiếp từng nước `?` / `×` / `??`, lưu 1 chạm vào Sổ Sai Lầm; bật/tắt bản đồ kiểm soát ô + cảnh báo quân treo + mũi tên đỏ đe dọa kế tiếp của đối thủ (`threat-radar.ts`).
+- **3 trang mới v3.0 Đợt 1:**
+  - `/vault` (`VaultClient.tsx`): **Sổ Sai Lầm Cá Nhân** ôn lặp ngắt quãng 6 hộp (`0 → 1 → 3 → 7 → 14 → 30 ngày`), hỗ trợ cả Guest offline và đồng bộ Neon.
+  - `/editor` (`EditorClient.tsx`): **Bàn Xếp Quân Tự Do**, kiểm tra luật thời gian thực, 1 chạm gửi sang `/analysis?fen=`, `/play?fen=` hoặc chọn 1 nước đáp án lưu thành thẻ `/vault`.
+  - `/arena` (`ArenaClient.tsx`): **Đấu Trường Cờ Mù & Trí Nhớ Thế Cờ** (18 thế cờ 3 cấp độ nhìn 5–12s rồi xếp lại chấm % chính xác + chơi Cờ Mù Unrated với 8 Bot, hỗ trợ Mờ 20% / Mù hoàn toàn, nhập SAN bằng bàn phím & đếm số lần nhìn lén 2s).
+
 ### 2026-12-21 — Đăng ký / Đăng nhập Mạng xã hội OAuth 2.0 + PKCE (Google, Facebook, GitHub, Discord, Lichess)
 - Xây dựng lõi OAuth 2.0 + PKCE S256 thuần Node `crypto` (`src/lib/server/oauth.ts`, không cài thêm thư viện ngoài) với cookie CSRF `cv_oauth_state` ký HMAC-SHA256 `HttpOnly` + `timingSafeEqual`.
 - Bổ sung 2 route động: `/api/auth/oauth/[provider]` và `/api/auth/oauth/[provider]/callback`, nâng cấp `/api/auth/providers`.

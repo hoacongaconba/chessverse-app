@@ -146,3 +146,41 @@ export function computeMaterialBalance(fen: string): MaterialBalance {
     capturedByBlack,
   };
 }
+
+/**
+ * Checks whether a premove from -> to is geometrically possible for `pieceType`
+ * of `color` (ignoring blocking pieces and check so players can anticipate captures).
+ */
+export function isPseudoLegalPremove(
+  pieceType: PieceSymbol,
+  color: 'w' | 'b',
+  from: Square,
+  to: Square,
+): boolean {
+  if (from === to) return false;
+  const df = to.charCodeAt(0) - from.charCodeAt(0);
+  const dr = Number(to[1]) - Number(from[1]);
+  const adf = Math.abs(df);
+  const adr = Math.abs(dr);
+
+  switch (pieceType) {
+    case 'p': {
+      const dir = color === 'w' ? 1 : -1;
+      const startRank = color === 'w' ? 2 : 7;
+      if (dr === dir && adf <= 1) return true;
+      if (dr === 2 * dir && adf === 0 && Number(from[1]) === startRank) return true;
+      return false;
+    }
+    case 'n':
+      return (adf === 1 && adr === 2) || (adf === 2 && adr === 1);
+    case 'b':
+      return adf === adr && adf > 0;
+    case 'r':
+      return (adf === 0 && adr > 0) || (adr === 0 && adf > 0);
+    case 'q':
+      return adf === adr || adf === 0 || adr === 0;
+    case 'k':
+      // Include 2-square castling premoves on home rank
+      return (adf <= 1 && adr <= 1) || (adr === 0 && adf === 2 && (from === 'e1' || from === 'e8'));
+  }
+}

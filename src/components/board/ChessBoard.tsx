@@ -11,8 +11,14 @@ import {
 } from './board-geometry';
 import { PieceSvg } from './PieceSvg';
 import { PromotionModal } from './PromotionModal';
-import { getLegalTargets, isPromotionMove } from '@/lib/chess/rules';
+import { getLegalTargets, isPromotionMove, isPseudoLegalPremove } from '@/lib/chess/rules';
 import { MOVE_QUALITY_META, type MoveQuality } from '@/lib/chess/classifier';
+
+export interface PremoveSpec {
+  from: Square;
+  to: Square;
+  promotion?: Exclude<PieceSymbol, 'p' | 'k'>;
+}
 
 export interface BoardArrow {
   from: Square;
@@ -31,6 +37,14 @@ interface ChessBoardProps {
   moveBadge?: { square: Square; quality: MoveQuality } | null;
   arrows?: BoardArrow[];
   hintSquares?: Square[];
+  premoveEnabled?: boolean;
+  premoveColor?: 'w' | 'b';
+  queuedPremove?: PremoveSpec | null;
+  onQueuePremove?: (move: PremoveSpec | null) => void;
+  heatmap?: Record<string, { white: number; black: number }> | null;
+  hangingSquares?: Square[];
+  pieceVisibility?: 'normal' | 'ghost' | 'hidden';
+  squareHighlights?: Partial<Record<Square, 'correct' | 'missing' | 'extra'>>;
   onMove?: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => boolean | void;
   onSquareClick?: (square: Square) => void;
   className?: string;
@@ -47,6 +61,14 @@ export function ChessBoard({
   moveBadge = null,
   arrows = [],
   hintSquares = [],
+  premoveEnabled = false,
+  premoveColor,
+  queuedPremove = null,
+  onQueuePremove,
+  heatmap = null,
+  hangingSquares = [],
+  pieceVisibility = 'normal',
+  squareHighlights,
   onMove,
   onSquareClick,
   className = '',
@@ -115,6 +137,14 @@ export function ChessBoard({
     return coordsToSquare(row, col, orientation);
   };
 
+  const canPremoveNow = Boolean(
+    premoveEnabled &&
+      premoveColor &&
+      onQueuePremove &&
+      chess &&
+      chess.turn() !== premoveColor,
+  );
+
   const handleSquareClick = (sq: Square) => {
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false;
@@ -124,6 +154,37 @@ export function ChessBoard({
     if (onSquareClick) {
       onSquareClick(sq);
     }
+
+    // Premove click flow while waiting for opponent / Bot turn
+    if (canPremoveNow && chess && premoveColor && onQueuePremove) {
+      if (selectedSquare) {
+        if (selectedSquare === sq) {
+          setSelectedSquare(null);
+          onQueuePremove(null);
+          return;
+        }
+        const srcPiece = chess.get(selectedSquare);
+        if (srcPiece && srcPiece.color === premoveColor && isPseudoLegalPremove(srcPiece.type, premoveColor, selectedSquare, sq)) {
+          const isPawnPromo = srcPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1');
+          onQueuePremove({
+            from: selectedSquare,
+            to: sq,
+            promotion: isPawnPromo ? 'q' : undefined,
+          });
+          setSelectedSquare(null);
+          return;
+        }
+      }
+      const clicked = chess.get(sq);
+      if (clicked && clicked.color === premoveColor) {
+        setSelectedSquare(sq);
+      } else {
+        setSelectedSquare(null);
+        onQueuePremove(null);
+      }
+      return;
+    }
+
     if (!interactive || disabled || !chess) return;
 
     if (selectedSquare) {
@@ -147,12 +208,28 @@ export function ChessBoard({
 
   const handlePointerDown = (e: React.PointerEvent, sq: Square) => {
     if (e.button === 2) {
+      if (queuedPremove && onQueuePremove) {
+        onQueuePremove(null);
+      }
       setRightDragStart(sq);
       return;
     }
-    if (e.button !== 0 || !interactive || disabled || !onMove || !chess) return;
+    if (e.button !== 0 || !chess) return;
 
     const piece = chess.get(sq);
+    if (canPremoveNow && premoveColor && piece && piece.color === premoveColor) {
+      pointerCandidateRef.current = {
+        from: sq,
+        piece: { type: piece.type, color: piece.color },
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId,
+      };
+      return;
+    }
+
+    if (!interactive || disabled || !onMove) return;
+
     if (piece && piece.color === chess.turn()) {
       pointerCandidateRef.current = {
         from: sq,
@@ -228,15 +305,28 @@ export function ChessBoard({
     setDragState(null);
 
     if (dropSquare && dropSquare !== fromSq) {
-      const targets = getLegalTargets(fen, fromSq);
-      if (targets.includes(dropSquare)) {
-        attemptMove(fromSq, dropSquare);
+      if (canPremoveNow && premoveColor && onQueuePremove) {
+        if (isPseudoLegalPremove(dragState.piece.type, premoveColor, fromSq, dropSquare)) {
+          const isPawnPromo = dragState.piece.type === 'p' && (dropSquare[1] === '8' || dropSquare[1] === '1');
+          onQueuePremove({
+            from: fromSq,
+            to: dropSquare,
+            promotion: isPawnPromo ? 'q' : undefined,
+          });
+        }
+        setSelectedSquare(null);
+      } else {
+        const targets = getLegalTargets(fen, fromSq);
+        if (targets.includes(dropSquare)) {
+          attemptMove(fromSq, dropSquare);
+        }
       }
     }
   };
 
   const combinedArrows = [...arrows, ...userArrows];
   const hintSet = new Set(hintSquares);
+  const hangingSet = new Set(hangingSquares);
 
   return (
     <div
@@ -263,11 +353,15 @@ export function ChessBoard({
 
           const isLight = (matrixRow + matrixCol) % 2 === 0;
           const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
+          const isPremoveSq = queuedPremove && (queuedPremove.from === sq || queuedPremove.to === sq);
           const isSelected = selectedSquare === sq;
           const isLegalTarget = legalTargets.has(sq);
           const isHint = hintSet.has(sq);
+          const isHanging = hangingSet.has(sq);
           const isCheckedKing = checkKingSquare === sq;
           const isDraggingSource = dragState?.from === sq;
+          const heat = heatmap?.[sq];
+          const gradeHighlight = squareHighlights?.[sq];
 
           let bg = isLight ? palette.light : palette.dark;
           if (isLast) bg = isLight ? palette.lastMoveLight : palette.lastMoveDark;
@@ -288,6 +382,45 @@ export function ChessBoard({
                   className="absolute inset-0 pointer-events-none"
                   style={{ backgroundColor: palette.selected }}
                 />
+              )}
+
+              {isPremoveSq && (
+                <span
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ backgroundColor: 'rgba(239, 68, 68, 0.38)' }}
+                />
+              )}
+
+              {heat && (heat.white > 0 || heat.black > 0) && (
+                <span
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    backgroundColor:
+                      heat.white > heat.black
+                        ? `rgba(16, 185, 129, ${Math.min(0.42, 0.14 + (heat.white - heat.black) * 0.1)})`
+                        : heat.black > heat.white
+                          ? `rgba(239, 68, 68, ${Math.min(0.42, 0.14 + (heat.black - heat.white) * 0.1)})`
+                          : 'rgba(234, 179, 8, 0.26)',
+                  }}
+                />
+              )}
+
+              {gradeHighlight && (
+                <span
+                  className="absolute inset-0.5 rounded-sm border-[3px] pointer-events-none z-20"
+                  style={{
+                    borderColor:
+                      gradeHighlight === 'correct'
+                        ? '#10b981'
+                        : gradeHighlight === 'missing'
+                          ? '#f59e0b'
+                          : '#ef4444',
+                  }}
+                />
+              )}
+
+              {isHanging && (
+                <span className="absolute inset-1 rounded-full border-[3px] border-dashed border-red-500/90 pointer-events-none z-20" />
               )}
 
               {isHint && (
@@ -311,8 +444,12 @@ export function ChessBoard({
                 <span className="absolute inset-[6%] rounded-full border-[4px] border-black/28 pointer-events-none z-10" />
               )}
 
-              {piece && !isDraggingSource && (
-                <div className="w-[86%] h-[86%] z-10 transition-transform duration-100">
+              {piece && !isDraggingSource && pieceVisibility !== 'hidden' && (
+                <div
+                  className={`w-[86%] h-[86%] z-10 transition-transform duration-100 ${
+                    pieceVisibility === 'ghost' ? 'opacity-20' : ''
+                  }`}
+                >
                   <PieceSvg type={piece.type} color={piece.color} />
                 </div>
               )}
@@ -364,6 +501,9 @@ export function ChessBoard({
             <marker id="cv-arrow-gold" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
               <path d="M0,0 L4,2 L0,4 Z" fill="rgba(234, 179, 8, 0.88)" />
             </marker>
+            <marker id="cv-arrow-danger" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+              <path d="M0,0 L4,2 L0,4 Z" fill="rgba(239, 68, 68, 0.9)" />
+            </marker>
           </defs>
           {combinedArrows.map((arrow, i) => {
             const { x1, y1, x2, y2 } = arrowSvgLine(arrow.from, arrow.to, orientation);
@@ -373,7 +513,11 @@ export function ChessBoard({
             const shorten = 22;
             const tx = x2 - (dx / len) * shorten;
             const ty = y2 - (dy / len) * shorten;
-            const isGold = arrow.color?.includes('234');
+            const markerId = arrow.color?.includes('239')
+              ? 'url(#cv-arrow-danger)'
+              : arrow.color?.includes('234')
+                ? 'url(#cv-arrow-gold)'
+                : 'url(#cv-arrow-emerald)';
 
             return (
               <line
@@ -385,7 +529,7 @@ export function ChessBoard({
                 stroke={arrow.color ?? 'rgba(16, 185, 129, 0.85)'}
                 strokeWidth="16"
                 strokeLinecap="round"
-                markerEnd={isGold ? 'url(#cv-arrow-gold)' : 'url(#cv-arrow-emerald)'}
+                markerEnd={markerId}
               />
             );
           })}

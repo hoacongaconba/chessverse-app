@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Chess, DEFAULT_POSITION, type PieceSymbol, type Square } from 'chess.js';
 import {
@@ -17,13 +18,21 @@ import {
   Database,
   Sparkles,
   Square as StopIcon,
+  Radar,
+  Archive,
+  Focus,
+  Target,
+  PenSquare,
+  CheckCircle2,
 } from 'lucide-react';
 import { ChessBoard, type BoardArrow } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
 import { MoveList, type DisplayMove } from '@/components/board/MoveList';
 import { useChessEngine } from '@/hooks/useChessEngine';
 import { useLocalProgress } from '@/hooks/useLocalProgress';
+import { useAuth } from '@/hooks/useAuth';
 import { useBoardContext } from '@/hooks/useBoardContext';
+import { useZenMode } from '@/hooks/useZenMode';
 import { useToast } from '@/components/ui/ToastProvider';
 import { countPieces, safeCreateGame } from '@/lib/chess/rules';
 import { safeLoadPgn, uciLineToSan, uciToMoveParts } from '@/lib/chess/notation';
@@ -37,6 +46,9 @@ import {
   type AnalyzedMove,
   type MoveQuality,
 } from '@/lib/chess/classifier';
+import { createBlunderCard, type BlunderQuality } from '@/lib/chess/blunder-vault';
+import { analyzeThreatRadar, buildNullMoveFen } from '@/lib/chess/threat-radar';
+import { findBestMoveFallback } from '@/lib/engine/minimax';
 import { OPENINGS_TREE, matchOpeningFromSanHistory } from '@/data/openings-tree';
 import { playChessSound } from '@/lib/chess/sound';
 import type { EngineEval } from '@/lib/engine/types';
@@ -79,9 +91,11 @@ function isOpeningBookPrefix(sans: string[]): boolean {
 
 export function AnalysisClient() {
   const searchParams = useSearchParams();
-  const { progress } = useLocalProgress();
+  const { user } = useAuth();
+  const { progress, saveBlunderCards } = useLocalProgress();
   const { analyze, stop } = useChessEngine();
   const { setBoardState } = useBoardContext();
+  const { zen, toggleZen } = useZenMode();
   const { pushToast } = useToast();
 
   const [fens, setFens] = useState<string[]>([DEFAULT_POSITION]);
@@ -89,8 +103,15 @@ export function AnalysisClient() {
   const [currentPly, setCurrentPly] = useState(0);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
   const [engineEnabled, setEngineEnabled] = useState(true);
+  const [radarEnabled, setRadarEnabled] = useState(false);
   const [evalLines, setEvalLines] = useState<EngineEval[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
+
+  // Retry Mistakes interactive drill state
+  const [retryActive, setRetryActive] = useState(false);
+  const [retryIndex, setRetryIndex] = useState(0);
+  const [retrySolved, setRetrySolved] = useState(false);
+  const [retryReveal, setRetryReveal] = useState(false);
 
   // Full Game Review & Per-Ply Classification state
   const [reviewMap, setReviewMap] = useState<Record<number, AnalyzedMove>>({});
@@ -482,7 +503,51 @@ export function AnalysisClient() {
   const activeMove = currentPly > 0 ? moves[currentPly - 1] : null;
   const activeReview = currentPly > 0 ? reviewMap[currentPly] ?? null : null;
 
+  const reviewedList = useMemo(
+    () => Object.values(reviewMap).sort((a, b) => a.ply - b.ply),
+    [reviewMap],
+  );
+
+  const mistakeList = useMemo(
+    () =>
+      reviewedList.filter(
+        (r) =>
+          (r.quality === 'mistake' || r.quality === 'miss' || r.quality === 'blunder') &&
+          Boolean(r.bestMoveUci && r.bestMoveSan),
+      ),
+    [reviewedList],
+  );
+
+  const activeRetryItem = retryActive ? mistakeList[retryIndex] ?? null : null;
+  const displayFen = activeRetryItem ? fens[activeRetryItem.ply - 1] ?? currentFen : currentFen;
+
+  const radarData = useMemo(
+    () => (radarEnabled && !retryActive ? analyzeThreatRadar(currentFen) : null),
+    [radarEnabled, retryActive, currentFen],
+  );
+
+  const threatMove = useMemo(() => {
+    if (!radarEnabled || retryActive) return null;
+    const nullFen = buildNullMoveFen(currentFen);
+    if (!nullFen) return null;
+    const evalRes = findBestMoveFallback(nullFen, { depth: 2 });
+    if (!evalRes.bestMove) return null;
+    const parts = uciToMoveParts(evalRes.bestMove);
+    if (!parts) return null;
+    const san = uciLineToSan(nullFen, [evalRes.bestMove], 1)[0] ?? evalRes.bestMove;
+    return { from: parts.from as Square, to: parts.to as Square, san };
+  }, [radarEnabled, retryActive, currentFen]);
+
   const boardArrows: BoardArrow[] = useMemo(() => {
+    if (retryActive) {
+      if (retryReveal && activeRetryItem?.bestMoveUci) {
+        const parts = uciToMoveParts(activeRetryItem.bestMoveUci);
+        if (parts) {
+          return [{ from: parts.from as Square, to: parts.to as Square, color: 'rgba(16, 185, 129, 0.9)' }];
+        }
+      }
+      return [];
+    }
     const list: BoardArrow[] = [];
     if (engineEnabled && topEval?.bestMove) {
       const parts = uciToMoveParts(topEval.bestMove);
@@ -490,8 +555,98 @@ export function AnalysisClient() {
         list.push({ from: parts.from as Square, to: parts.to as Square, color: 'rgba(16, 185, 129, 0.88)' });
       }
     }
+    if (radarEnabled && threatMove) {
+      list.push({ from: threatMove.from, to: threatMove.to, color: 'rgba(239, 68, 68, 0.9)' });
+    }
     return list;
-  }, [engineEnabled, topEval]);
+  }, [retryActive, retryReveal, activeRetryItem, engineEnabled, topEval, radarEnabled, threatMove]);
+
+  const saveMistakesToVault = (items: AnalyzedMove[]) => {
+    const cards = items
+      .filter((r) => Boolean(r.bestMoveUci && r.bestMoveSan && fens[r.ply - 1]))
+      .map((r) =>
+        createBlunderCard({
+          fenBefore: fens[r.ply - 1],
+          moverColor: r.moverColor,
+          playedSan: r.san,
+          playedQuality: (r.quality === 'mistake' || r.quality === 'miss' || r.quality === 'blunder'
+            ? r.quality
+            : 'blunder') as BlunderQuality,
+          bestMoveUci: r.bestMoveUci!,
+          bestMoveSan: r.bestMoveSan!,
+          cpLoss: r.cpLoss,
+          openingName: opening ? `${opening.eco} — ${opening.nameVi}` : 'Phân tích ván đấu',
+          sourceLabel: `Nước ${Math.ceil(r.ply / 2)}${r.moverColor === 'w' ? '.' : '...'} ${r.san}`,
+        }),
+      );
+    if (cards.length === 0) return;
+
+    saveBlunderCards(cards);
+    if (user) {
+      void fetch('/api/account/blunders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ cards }),
+      }).catch(() => {});
+    }
+    pushToast(`Đã lưu ${cards.length} thẻ vào Sổ Sai Lầm (/vault)!`, 'success');
+  };
+
+  const handleRetryBoardMove = (
+    from: Square,
+    to: Square,
+    promotion?: Exclude<PieceSymbol, 'p' | 'k'>,
+  ) => {
+    if (!activeRetryItem || retrySolved) return false;
+    const baseFen = fens[activeRetryItem.ply - 1];
+    if (!baseFen) return false;
+    const chess = new Chess(baseFen);
+    let moved = null;
+    try {
+      moved = chess.move({ from, to, promotion: promotion ?? 'q' });
+    } catch {
+      return false;
+    }
+    if (!moved) return false;
+
+    const uci = `${moved.from}${moved.to}${moved.promotion ?? ''}`.toLowerCase();
+    let accepted =
+      uci === activeRetryItem.bestMoveUci?.toLowerCase() || chess.isCheckmate();
+
+    if (!accepted && activeRetryItem.bestMoveUci) {
+      // Allow near-equal alternatives within <= 25 cp via fast local evaluation
+      const bestChess = new Chess(baseFen);
+      const bestParts = uciToMoveParts(activeRetryItem.bestMoveUci);
+      if (bestParts) {
+        try {
+          bestChess.move({
+            from: bestParts.from as Square,
+            to: bestParts.to as Square,
+            promotion: (bestParts.promotion as Exclude<PieceSymbol, 'p' | 'k'>) ?? 'q',
+          });
+          const sign = activeRetryItem.moverColor === 'w' ? 1 : -1;
+          const bestEval = findBestMoveFallback(bestChess.fen(), { depth: 2 }).scoreCp * sign;
+          const userEval = findBestMoveFallback(chess.fen(), { depth: 2 }).scoreCp * sign;
+          if (bestEval - userEval <= 25) accepted = true;
+        } catch {
+          // keep strict match
+        }
+      }
+    }
+
+    if (accepted) {
+      playChessSound('capture', progress.soundEnabled);
+      setRetrySolved(true);
+      setRetryReveal(true);
+      pushToast(`Chính xác! Bạn đã sửa thành công sai lầm (${moved.san}).`, 'success');
+      return true;
+    }
+
+    playChessSound('check', progress.soundEnabled);
+    pushToast(`Chưa tối ưu (${moved.san}). Hãy thử tìm nước mạnh hơn!`, 'error');
+    return false;
+  };
 
   const displayMoves: DisplayMove[] = useMemo(
     () =>
@@ -501,11 +656,6 @@ export function AnalysisClient() {
         quality: reviewMap[idx + 1]?.quality,
       })),
     [moves, reviewMap],
-  );
-
-  const reviewedList = useMemo(
-    () => Object.values(reviewMap).sort((a, b) => a.ply - b.ply),
-    [reviewMap],
   );
 
   const reviewSummary = useMemo(
@@ -580,6 +730,40 @@ export function AnalysisClient() {
 
           <button
             type="button"
+            onClick={() => setRadarEnabled((r) => !r)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
+              radarEnabled ? 'bg-[var(--cv-danger)] text-white' : 'cv-btn-secondary'
+            }`}
+          >
+            <Radar className="w-4 h-4" />
+            <span>Radar Đe Dọa</span>
+          </button>
+
+          {mistakeList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (retryActive) {
+                  setRetryActive(false);
+                } else {
+                  setRetryActive(true);
+                  setRetryIndex(0);
+                  setRetrySolved(false);
+                  setRetryReveal(false);
+                  setOrientation(mistakeList[0].moverColor);
+                }
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
+                retryActive ? 'cv-btn-primary' : 'cv-btn-secondary border-[var(--cv-gold)]/50 text-[var(--cv-gold)]'
+              }`}
+            >
+              <Target className="w-4 h-4" />
+              <span>{retryActive ? 'Thoát sửa sai' : `Luyện lại sai lầm (${mistakeList.length})`}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => setEngineEnabled((e) => !e)}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
               engineEnabled ? 'cv-btn-secondary border-[var(--cv-emerald)]/60 text-[var(--cv-emerald)]' : 'cv-btn-secondary'
@@ -588,6 +772,33 @@ export function AnalysisClient() {
             <Cpu className="w-4 h-4" />
             <span>Stockfish: {engineEnabled ? 'BẬT' : 'TẮT'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={toggleZen}
+            className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
+              zen ? 'cv-btn-primary' : 'cv-btn-secondary'
+            }`}
+          >
+            <Focus className="w-4 h-4" />
+            <span>Zen</span>
+          </button>
+
+          <Link
+            href="/editor"
+            className="cv-btn-secondary px-3 py-2 rounded-xl text-xs min-h-[44px] inline-flex items-center gap-1.5"
+          >
+            <PenSquare className="w-3.5 h-3.5" />
+            <span>Xếp cờ</span>
+          </Link>
+
+          <Link
+            href="/vault"
+            className="cv-btn-secondary px-3 py-2 rounded-xl text-xs min-h-[44px] inline-flex items-center gap-1.5"
+          >
+            <Archive className="w-3.5 h-3.5 text-[var(--cv-gold)]" />
+            <span>Sổ Sai Lầm</span>
+          </Link>
 
           <button
             type="button"
@@ -636,32 +847,128 @@ export function AnalysisClient() {
         {/* Left: Eval Bar + Board + Move Review Banner + Stepper */}
         <div className="space-y-3">
           <div className="flex gap-2.5 items-stretch">
-            <EvalBar
-              scoreCp={topEval?.scoreCp ?? 0}
-              mate={topEval?.mate ?? null}
-              orientation={orientation}
-              depth={topEval?.depth}
-            />
+            {!retryActive && (
+              <EvalBar
+                scoreCp={topEval?.scoreCp ?? 0}
+                mate={topEval?.mate ?? null}
+                orientation={orientation}
+                depth={topEval?.depth}
+              />
+            )}
             <div className="flex-1 min-w-0">
               <ChessBoard
-                fen={currentFen}
+                fen={displayFen}
                 orientation={orientation}
                 theme={progress.boardTheme}
                 showCoordinates={progress.showCoordinates}
-                lastMove={activeMove ? { from: activeMove.from, to: activeMove.to } : null}
+                lastMove={!retryActive && activeMove ? { from: activeMove.from, to: activeMove.to } : null}
                 moveBadge={
-                  activeReview
+                  !retryActive && activeReview
                     ? { square: activeReview.to, quality: activeReview.quality }
                     : null
                 }
+                heatmap={radarData?.controlMap ?? null}
+                hangingSquares={radarData?.hangingPieces.map((h) => h.square) ?? []}
                 arrows={boardArrows}
-                onMove={handleBoardMove}
+                onMove={retryActive ? handleRetryBoardMove : handleBoardMove}
               />
             </div>
           </div>
 
+          {/* Retry Mistakes Interactive Banner */}
+          {retryActive && activeRetryItem && (
+            <div className="cv-panel rounded-xl p-3.5 border-[var(--cv-gold)]/60 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[var(--cv-gold)] flex items-center gap-1.5">
+                  <Target className="w-4 h-4" />
+                  Luyện lại sai lầm {retryIndex + 1}/{mistakeList.length} • Lượt{' '}
+                  {activeRetryItem.moverColor === 'w' ? 'Trắng' : 'Đen'}
+                </span>
+                <span className="font-mono text-[var(--cv-danger)]">
+                  Lúc trước đã đi: {activeRetryItem.san} ({MOVE_QUALITY_META[activeRetryItem.quality].symbol})
+                </span>
+              </div>
+
+              {retrySolved ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--cv-emerald)] font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Chính xác! Đáp án tối ưu: {activeRetryItem.bestMoveSan}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (retryIndex + 1 < mistakeList.length) {
+                        const next = retryIndex + 1;
+                        setRetryIndex(next);
+                        setRetrySolved(false);
+                        setRetryReveal(false);
+                        setOrientation(mistakeList[next].moverColor);
+                      } else {
+                        setRetryActive(false);
+                        pushToast('Hoàn thành luyện lại toàn bộ sai lầm trong ván!', 'success');
+                      }
+                    }}
+                    className="cv-btn-primary px-3 py-1.5 rounded-lg text-xs cursor-pointer"
+                  >
+                    {retryIndex + 1 < mistakeList.length ? 'Sai lầm tiếp theo →' : 'Hoàn tất ✓'}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRetryReveal(true)}
+                    className="cv-btn-secondary px-3 py-1.5 rounded-lg text-xs cursor-pointer"
+                  >
+                    {retryReveal ? `Đáp án: ${activeRetryItem.bestMoveSan}` : 'Xem gợi ý mũi tên'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveMistakesToVault([activeRetryItem])}
+                    className="cv-btn-secondary px-3 py-1.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-[var(--cv-gold)]" />
+                    <span>Lưu vào Sổ Sai Lầm</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Threat Radar Summary Box */}
+          {radarEnabled && radarData && !retryActive && (
+            <div className="cv-panel rounded-xl p-3 space-y-2 border-[var(--cv-danger)]/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[var(--cv-danger)] flex items-center gap-1.5">
+                  <Radar className="w-4 h-4" />
+                  Radar Mối Đe Dọa &amp; Kiểm Soát Ô
+                </span>
+                <span className="font-mono text-[11px] text-[var(--cv-ink-muted)]">
+                  Trắng: {radarData.whiteControlledCount} • Đen: {radarData.blackControlledCount} • Tranh chấp: {radarData.contestedCount}
+                </span>
+              </div>
+              {threatMove && (
+                <div className="text-xs text-[var(--cv-danger)] font-medium">
+                  Mũi tên đỏ — Mối đe dọa kế tiếp nếu đối thủ đi ngay: <strong className="font-mono">{threatMove.san}</strong>
+                </div>
+              )}
+              {radarData.hangingPieces.length > 0 ? (
+                <ul className="space-y-1 text-xs text-[var(--cv-ink-secondary)]">
+                  {radarData.hangingPieces.slice(0, 4).map((h) => (
+                    <li key={`${h.square}-${h.piece}`}>• {h.reasonVi}</li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-xs text-[var(--cv-emerald)]">
+                  Chưa phát hiện quân treo không người bảo vệ trong thế cờ hiện tại.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Active Move Classification Banner */}
-          {activeReview && (
+          {!retryActive && activeReview && (
             <div className="cv-panel rounded-xl p-3 flex items-start gap-3">
               <span
                 className="inline-flex items-center justify-center min-w-[34px] h-[34px] px-1.5 rounded-full text-sm font-extrabold shadow-sm shrink-0 mt-0.5"
@@ -693,30 +1000,47 @@ export function AnalysisClient() {
                 <p className="text-xs text-[var(--cv-ink-secondary)] leading-relaxed">
                   {activeReview.commentVi}
                 </p>
-                {activeReview.bestMoveUci &&
-                  activeReview.bestMoveSan &&
-                  activeReview.quality !== 'best' &&
-                  activeReview.quality !== 'brilliant' &&
-                  activeReview.quality !== 'great' &&
-                  activeReview.quality !== 'book' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prevPly = activeReview.ply - 1;
-                        const parts = uciToMoveParts(activeReview.bestMoveUci!);
-                        if (!parts) return;
-                        playMoveAtPly(
-                          prevPly,
-                          parts.from as Square,
-                          parts.to as Square,
-                          parts.promotion as Exclude<PieceSymbol, 'p' | 'k'> | undefined,
-                        );
-                      }}
-                      className="text-xs font-semibold text-[var(--cv-emerald)] hover:underline cursor-pointer"
-                    >
-                      → Thử đi nước tốt nhất ({activeReview.bestMoveSan})
-                    </button>
-                  )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {activeReview.bestMoveUci &&
+                    activeReview.bestMoveSan &&
+                    activeReview.quality !== 'best' &&
+                    activeReview.quality !== 'brilliant' &&
+                    activeReview.quality !== 'great' &&
+                    activeReview.quality !== 'book' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevPly = activeReview.ply - 1;
+                          const parts = uciToMoveParts(activeReview.bestMoveUci!);
+                          if (!parts) return;
+                          playMoveAtPly(
+                            prevPly,
+                            parts.from as Square,
+                            parts.to as Square,
+                            parts.promotion as Exclude<PieceSymbol, 'p' | 'k'> | undefined,
+                          );
+                        }}
+                        className="text-xs font-semibold text-[var(--cv-emerald)] hover:underline cursor-pointer"
+                      >
+                        → Thử đi nước tốt nhất ({activeReview.bestMoveSan})
+                      </button>
+                    )}
+
+                  {(activeReview.quality === 'mistake' ||
+                    activeReview.quality === 'miss' ||
+                    activeReview.quality === 'blunder') &&
+                    activeReview.bestMoveUci &&
+                    activeReview.bestMoveSan && (
+                      <button
+                        type="button"
+                        onClick={() => saveMistakesToVault([activeReview])}
+                        className="text-xs font-semibold text-[var(--cv-gold)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Lưu vào Sổ Sai Lầm</span>
+                      </button>
+                    )}
+                </div>
               </div>
             </div>
           )}
@@ -904,6 +1228,22 @@ export function AnalysisClient() {
                 );
               })}
             </div>
+
+            {mistakeList.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--cv-border)]">
+                <span className="text-[11px] text-[var(--cv-ink-muted)]">
+                  Phát hiện {mistakeList.length} sai lầm có thể lưu ôn tập Spaced Repetition:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => saveMistakesToVault(mistakeList)}
+                  className="cv-btn-secondary px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5 text-[var(--cv-gold)]" />
+                  <span>Lưu tất cả vào Sổ ({mistakeList.length})</span>
+                </button>
+              </div>
+            )}
 
             {!reviewSummary && (
               <p className="text-[11px] text-[var(--cv-ink-muted)]">

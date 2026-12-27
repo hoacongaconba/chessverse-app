@@ -12,14 +12,16 @@ import {
   Users,
   ArrowLeft,
   Eye,
+  Focus,
 } from 'lucide-react';
-import { ChessBoard } from '@/components/board/ChessBoard';
+import { ChessBoard, type PremoveSpec } from '@/components/board/ChessBoard';
 import { MoveList } from '@/components/board/MoveList';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocalProgress } from '@/hooks/useLocalProgress';
 import { useBoardContext } from '@/hooks/useBoardContext';
+import { useZenMode } from '@/hooks/useZenMode';
 import { playChessSound } from '@/lib/chess/sound';
 
 interface RoomState {
@@ -55,12 +57,14 @@ export function RoomPlayClient({ code }: { code: string }) {
   const { progress } = useLocalProgress();
   const { setBoardState } = useBoardContext();
   const { pushToast } = useToast();
+  const { zen, toggleZen } = useZenMode();
 
   const [room, setRoom] = useState<RoomState | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [playerToken, setPlayerToken] = useState<string | null>(null);
   const [myColor, setMyColor] = useState<'w' | 'b' | 'spectator'>('spectator');
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
+  const [queuedPremove, setQueuedPremove] = useState<PremoveSpec | null>(null);
   const [joinName, setJoinName] = useState('');
   const [joining, setJoining] = useState(false);
   const [resignConfirm, setResignConfirm] = useState(false);
@@ -178,35 +182,48 @@ export function RoomPlayClient({ code }: { code: string }) {
     }
   };
 
-  const handleMove = async (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => {
-    if (!room || !playerToken || myColor === 'spectator' || room.status !== 'active') return false;
-    const turn = room.fen.split(' ')[1] === 'b' ? 'b' : 'w';
-    if (turn !== myColor) return false;
+  const handleMove = useCallback(
+    async (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => {
+      if (!room || !playerToken || myColor === 'spectator' || room.status !== 'active') return false;
+      const turn = room.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+      if (turn !== myColor) return false;
 
-    const res = await fetch(`/api/rooms/${encodeURIComponent(normalizedCode)}/move`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        playerToken,
-        action: 'move',
-        from,
-        to,
-        promotion,
-        expectedVersion: room.version,
-      }),
-    });
-    const data = (await res.json()) as { room?: RoomState; error?: string };
-    if (!res.ok) {
-      pushToast(data.error || 'Nước đi không hợp lệ.', 'error');
-      if (data.room) setRoom(data.room);
-      return false;
-    }
-    if (data.room) {
-      setRoom(data.room);
-      playChessSound(data.room.status === 'finished' ? 'end' : 'move', progress.soundEnabled);
-    }
-    return true;
-  };
+      const res = await fetch(`/api/rooms/${encodeURIComponent(normalizedCode)}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerToken,
+          action: 'move',
+          from,
+          to,
+          promotion,
+          expectedVersion: room.version,
+        }),
+      });
+      const data = (await res.json()) as { room?: RoomState; error?: string };
+      if (!res.ok) {
+        pushToast(data.error || 'Nước đi không hợp lệ.', 'error');
+        if (data.room) setRoom(data.room);
+        return false;
+      }
+      if (data.room) {
+        setRoom(data.room);
+        setQueuedPremove(null);
+        playChessSound(data.room.status === 'finished' ? 'end' : 'move', progress.soundEnabled);
+      }
+      return true;
+    },
+    [room, playerToken, myColor, normalizedCode, pushToast, progress.soundEnabled],
+  );
+
+  useEffect(() => {
+    if (!queuedPremove || !room || room.status !== 'active' || myColor === 'spectator') return;
+    const turn = room.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    if (turn !== myColor) return;
+    const pm = queuedPremove;
+    setQueuedPremove(null);
+    void handleMove(pm.from, pm.to, pm.promotion);
+  }, [queuedPremove, room, myColor, handleMove]);
 
   const sendRoomAction = async (action: 'resign' | 'draw') => {
     if (!room || !playerToken) return;
@@ -289,6 +306,16 @@ export function RoomPlayClient({ code }: { code: string }) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={toggleZen}
+            className={`px-3.5 py-2 rounded-xl text-xs min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer ${
+              zen ? 'cv-btn-primary' : 'cv-btn-secondary'
+            }`}
+          >
+            <Focus className="w-4 h-4" />
+            <span>Zen</span>
+          </button>
+          <button
+            type="button"
             onClick={() => void copyInviteLink()}
             className="cv-btn-primary px-4 py-2 rounded-xl text-xs min-h-[44px] inline-flex items-center gap-1.5 cursor-pointer"
           >
@@ -347,6 +374,10 @@ export function RoomPlayClient({ code }: { code: string }) {
             theme={progress.boardTheme}
             showCoordinates={progress.showCoordinates}
             lastMove={lastMove}
+            premoveEnabled={room.status === 'active' && myColor !== 'spectator'}
+            premoveColor={myColor === 'spectator' ? undefined : myColor}
+            queuedPremove={queuedPremove}
+            onQueuePremove={setQueuedPremove}
             onMove={(f, t, p) => {
               void handleMove(f, t, p);
             }}

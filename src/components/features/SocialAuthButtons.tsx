@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui/ToastProvider';
 
 type ProviderId = 'google' | 'facebook' | 'github' | 'discord' | 'lichess';
 
@@ -26,41 +25,15 @@ const DEFAULT_STATUS: ProviderStatus = {
 interface ProviderMeta {
   id: ProviderId;
   name: string;
-  envHint: string;
   accentClass: string;
 }
 
 const PROVIDERS: ProviderMeta[] = [
-  {
-    id: 'google',
-    name: 'Google',
-    envHint: 'GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET',
-    accentClass: 'hover:border-[#4285F4]/60',
-  },
-  {
-    id: 'facebook',
-    name: 'Facebook',
-    envHint: 'FACEBOOK_CLIENT_ID & FACEBOOK_CLIENT_SECRET',
-    accentClass: 'hover:border-[#1877F2]/60',
-  },
-  {
-    id: 'github',
-    name: 'GitHub',
-    envHint: 'GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET',
-    accentClass: 'hover:border-[var(--cv-border-strong)]',
-  },
-  {
-    id: 'discord',
-    name: 'Discord',
-    envHint: 'DISCORD_CLIENT_ID & DISCORD_CLIENT_SECRET',
-    accentClass: 'hover:border-[#5865F2]/60',
-  },
-  {
-    id: 'lichess',
-    name: 'Lichess',
-    envHint: 'Chạy sẵn PKCE không cần khóa bí mật',
-    accentClass: 'hover:border-[var(--cv-emerald)]/70',
-  },
+  { id: 'google', name: 'Google', accentClass: 'hover:border-[#4285F4]/60' },
+  { id: 'facebook', name: 'Facebook', accentClass: 'hover:border-[#1877F2]/60' },
+  { id: 'github', name: 'GitHub', accentClass: 'hover:border-[var(--cv-border-strong)]' },
+  { id: 'discord', name: 'Discord', accentClass: 'hover:border-[#5865F2]/60' },
+  { id: 'lichess', name: 'Lichess', accentClass: 'hover:border-[var(--cv-emerald)]/70' },
 ];
 
 function ProviderIcon({ id }: { id: ProviderId }) {
@@ -120,9 +93,7 @@ function ProviderIcon({ id }: { id: ProviderId }) {
 }
 
 export function SocialAuthButtons({ mode }: { mode: 'login' | 'register' }) {
-  const { pushToast } = useToast();
   const [status, setStatus] = useState<ProviderStatus>(DEFAULT_STATUS);
-  const [setupHint, setSetupHint] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,53 +108,37 @@ export function SocialAuthButtons({ mode }: { mode: 'login' | 'register' }) {
     };
   }, []);
 
-  const verb = mode === 'register' ? 'Tiếp tục với' : 'Đăng nhập bằng';
+  const enabledProviders = PROVIDERS.filter((p) => status[p.id]);
+  if (enabledProviders.length === 0) return null;
 
-  const handleClick = (provider: ProviderMeta) => {
-    if (!status[provider.id]) {
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://chessverse-app.vercel.app';
-      const msg = `${provider.name} OAuth đã tích hợp sẵn — chỉ cần thêm ${provider.envHint} trên Vercel (Callback: ${origin}/api/auth/oauth/${provider.id}/callback). Hiện tại bạn có thể bấm Lichess để đăng nhập ngay 1 chạm!`;
-      setSetupHint(msg);
-      pushToast(`Cần thêm biến ${provider.envHint} trên Vercel để bật ${provider.name}.`, 'info');
-      return;
-    }
-    window.location.href = `/api/auth/oauth/${provider.id}`;
-  };
+  const verb = mode === 'register' ? 'Tiếp tục với' : 'Đăng nhập bằng';
+  const gridCols = enabledProviders.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2">
-        {PROVIDERS.map((p) => {
-          const ready = status[p.id];
+      <div className={`grid ${gridCols} gap-2`}>
+        {enabledProviders.map((p, idx) => {
+          const isSingleLast = enabledProviders.length % 2 === 1 && idx === enabledProviders.length - 1;
           const isLichess = p.id === 'lichess';
           return (
             <button
               key={p.id}
               type="button"
-              onClick={() => handleClick(p)}
-              className={`cv-btn-secondary min-h-[42px] px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                isLichess ? 'col-span-2 border-[var(--cv-emerald)]/45' : ''
-              } ${p.accentClass}`}
+              onClick={() => {
+                window.location.href = `/api/auth/oauth/${p.id}`;
+              }}
+              className={`cv-btn-secondary min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                isSingleLast ? 'col-span-2' : ''
+              } ${isLichess ? 'border-[var(--cv-emerald)]/45' : ''} ${p.accentClass}`}
             >
               <ProviderIcon id={p.id} />
               <span className="truncate">
-                {isLichess ? `${verb} Lichess (Tự đồng bộ Elo)` : p.name}
+                {isLichess ? `${verb} Lichess` : `${verb} ${p.name}`}
               </span>
-              {ready && isLichess && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--cv-emerald-soft)] text-[var(--cv-emerald)]">
-                  Sẵn sàng
-                </span>
-              )}
             </button>
           );
         })}
       </div>
-
-      {setupHint && (
-        <div className="rounded-xl p-2.5 text-[11px] leading-relaxed bg-[var(--cv-info-soft)] text-[var(--cv-ink-secondary)] border border-[var(--cv-info)]/30">
-          {setupHint}
-        </div>
-      )}
 
       <div className="relative flex items-center py-0.5">
         <div className="flex-1 border-t border-[var(--cv-border)]" />

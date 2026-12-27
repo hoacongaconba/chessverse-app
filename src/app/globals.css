@@ -154,6 +154,21 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Zen Mode: zero-distraction chess focus */
+html[data-zen="true"] header,
+html[data-zen="true"] footer,
+html[data-zen="true"] [data-zen-hide="true"] {
+  display: none !important;
+}
+
+.cv-zen-exit {
+  display: none;
+}
+
+html[data-zen="true"] .cv-zen-exit {
+  display: inline-flex;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

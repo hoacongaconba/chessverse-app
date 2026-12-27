@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/prisma';
 import { DEMO_EMAIL, getSessionPayloadFromRequest, getSessionUser } from '@/lib/server/auth';
 import { guestSyncSchema } from '@/lib/validation/schemas';
+import { createBlunderFingerprint } from '@/lib/chess/blunder-vault';
 
 export async function POST(request: NextRequest) {
   const payload = getSessionPayloadFromRequest(request);
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Dữ liệu đồng bộ không hợp lệ.' }, { status: 400 });
     }
 
-    const { solvedPuzzles, completedLessons, puzzleRushBest, coordBest, games } = parsed.data;
+    const { solvedPuzzles, completedLessons, puzzleRushBest, coordBest, games, blunderCards } = parsed.data;
 
     const clientRefIds = games.map((g) => g.clientRefId).filter((id): id is string => Boolean(id));
 
@@ -90,6 +91,26 @@ export async function POST(request: NextRequest) {
           },
         }),
       ),
+      ...(blunderCards.map((c) => {
+        const fingerprint = createBlunderFingerprint(c.fenBefore, c.bestMoveUci);
+        return prisma.blunderCard.upsert({
+          where: { userId_fingerprint: { userId: user.id, fingerprint } },
+          create: {
+            userId: user.id,
+            fingerprint,
+            fenBefore: c.fenBefore,
+            moverColor: c.moverColor,
+            playedSan: c.playedSan,
+            playedQuality: c.playedQuality,
+            bestMoveUci: c.bestMoveUci.toLowerCase(),
+            bestMoveSan: c.bestMoveSan,
+            cpLoss: c.cpLoss,
+            openingName: c.openingName,
+            sourceLabel: c.sourceLabel,
+          },
+          update: {},
+        });
+      })),
       ...(puzzleRushBest !== undefined || coordBest !== undefined
         ? [
             prisma.userPreference.upsert({
@@ -114,6 +135,7 @@ export async function POST(request: NextRequest) {
         puzzles: solvedPuzzles.length,
         lessons: completedLessons.length,
         games: syncedGames,
+        blunderCards: blunderCards.length,
       },
     });
   } catch {

@@ -57,12 +57,32 @@ export const preferencesSchema = z.object({
   coordBest: z.number().int().min(0).max(500).optional(),
 });
 
+export const blunderCardCreateSchema = z.object({
+  fenBefore: z.string().trim().min(10).max(200),
+  moverColor: z.enum(['w', 'b']),
+  playedSan: z.string().trim().max(20).default(''),
+  playedQuality: z.enum(['mistake', 'miss', 'blunder', 'custom']).default('blunder'),
+  bestMoveUci: z
+    .string()
+    .trim()
+    .regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/i, 'Nước đi UCI không hợp lệ'),
+  bestMoveSan: z.string().trim().min(1).max(20),
+  cpLoss: z.number().int().min(0).max(20000).default(0),
+  openingName: z.string().trim().max(120).default('Cờ tiêu chuẩn'),
+  sourceLabel: z.string().trim().max(120).default('Phân tích ván đấu'),
+});
+
+export const blunderCardReviewSchema = z.object({
+  solvedCleanly: z.boolean(),
+});
+
 export const guestSyncSchema = z.object({
   solvedPuzzles: z.array(z.string().max(80)).max(200).default([]),
   completedLessons: z.array(z.string().max(80)).max(100).default([]),
   puzzleRushBest: z.number().int().min(0).max(500).optional(),
   coordBest: z.number().int().min(0).max(500).optional(),
   games: z.array(saveGameSchema).max(50).default([]),
+  blunderCards: z.array(blunderCardCreateSchema).max(100).default([]),
 });
 
 export const aiCoachSchema = z.object({

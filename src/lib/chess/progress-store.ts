@@ -1,4 +1,5 @@
 import type { BoardThemeKey } from '@/components/board/board-geometry';
+import { mergeBlunderCards, type BlunderCardItem } from './blunder-vault';
 
 export interface LocalGameRecord {
   clientRefId: string;
@@ -25,10 +26,13 @@ export interface LocalProgress {
   completedLessons: string[];
   puzzleRushBest: number;
   coordBest: number;
+  memoryBest: number;
+  blindfoldWins: number;
   boardTheme: BoardThemeKey;
   soundEnabled: boolean;
   showCoordinates: boolean;
   games: LocalGameRecord[];
+  blunderCards: BlunderCardItem[];
 }
 
 export function createEmptyProgress(): LocalProgress {
@@ -40,10 +44,13 @@ export function createEmptyProgress(): LocalProgress {
     completedLessons: [],
     puzzleRushBest: 0,
     coordBest: 0,
+    memoryBest: 0,
+    blindfoldWins: 0,
     boardTheme: 'emerald',
     soundEnabled: true,
     showCoordinates: true,
     games: [],
+    blunderCards: [],
   };
 }
 
@@ -73,9 +80,12 @@ export function mergeGuestProgress(
     completedLessons,
     puzzleRushBest: Math.max(base.puzzleRushBest, patch.puzzleRushBest ?? 0),
     coordBest: Math.max(base.coordBest, patch.coordBest ?? 0),
+    memoryBest: Math.max(base.memoryBest, patch.memoryBest ?? 0),
+    blindfoldWins: Math.max(base.blindfoldWins, patch.blindfoldWins ?? 0),
     boardTheme: patch.boardTheme ?? base.boardTheme,
     soundEnabled: patch.soundEnabled ?? base.soundEnabled,
     showCoordinates: patch.showCoordinates ?? base.showCoordinates,
     games: mergedGames.slice(0, 50),
+    blunderCards: mergeBlunderCards(base.blunderCards, patch.blunderCards ?? []),
   };
 }

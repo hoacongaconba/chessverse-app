@@ -17,8 +17,10 @@ import {
   Volume2,
   VolumeX,
   Play,
+  Focus,
+  PenSquare,
 } from 'lucide-react';
-import { ChessBoard, type BoardArrow } from '@/components/board/ChessBoard';
+import { ChessBoard, type BoardArrow, type PremoveSpec } from '@/components/board/ChessBoard';
 import { MoveList, type DisplayMove } from '@/components/board/MoveList';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -26,9 +28,10 @@ import { useChessEngine } from '@/hooks/useChessEngine';
 import { useLocalProgress } from '@/hooks/useLocalProgress';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoardContext } from '@/hooks/useBoardContext';
+import { useZenMode } from '@/hooks/useZenMode';
 import { BOT_PROFILES } from '@/data/bots';
 import { matchOpeningFromSanHistory } from '@/data/openings-tree';
-import { computeMaterialBalance, getGameOutcome } from '@/lib/chess/rules';
+import { computeMaterialBalance, getGameOutcome, safeCreateGame } from '@/lib/chess/rules';
 import { playChessSound } from '@/lib/chess/sound';
 import { uciToMoveParts } from '@/lib/chess/notation';
 import { BOARD_THEMES, type BoardThemeKey } from '@/components/board/board-geometry';
@@ -56,22 +59,34 @@ export function PlayClient() {
   const { progress, recordGame, updateBoardPrefs } = useLocalProgress();
   const { getBotMove, stop: stopEngine } = useChessEngine();
   const { setBoardState } = useBoardContext();
+  const { zen, toggleZen } = useZenMode();
 
   const initialBot =
     BOT_PROFILES.find((b) => b.id === searchParams.get('bot')) ?? BOT_PROFILES[2];
+  const initialCustomFen = useMemo(() => {
+    const qFen = searchParams.get('fen');
+    if (!qFen) return null;
+    const res = safeCreateGame(qFen);
+    return res.ok ? res.game.fen() : null;
+  }, [searchParams]);
 
   const [mode, setMode] = useState<'bot' | 'local'>('bot');
   const [selectedBot, setSelectedBot] = useState(initialBot);
-  const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
-  const [orientation, setOrientation] = useState<'w' | 'b'>('w');
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>(() =>
+    initialCustomFen?.split(' ')[1] === 'b' ? 'b' : 'w',
+  );
+  const [orientation, setOrientation] = useState<'w' | 'b'>(() =>
+    initialCustomFen?.split(' ')[1] === 'b' ? 'b' : 'w',
+  );
   const [timeControl, setTimeControl] = useState(TIME_CONTROLS[3]); // 10+0
   const [whiteTime, setWhiteTime] = useState(600);
   const [blackTime, setBlackTime] = useState(600);
 
-  const [game, setGame] = useState(() => new Chess());
+  const [game, setGame] = useState(() => (initialCustomFen ? new Chess(initialCustomFen) : new Chess()));
   const [fen, setFen] = useState(game.fen());
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [hintArrow, setHintArrow] = useState<BoardArrow[]>([]);
+  const [queuedPremove, setQueuedPremove] = useState<PremoveSpec | null>(null);
   const [botThinking, setBotThinking] = useState(false);
   const [gameStarted, setGameStarted] = useState(false);
   const [manualOutcome, setManualOutcome] = useState<{ result: '1-0' | '0-1' | '1/2-1/2'; reasonVi: string } | null>(null);
@@ -220,6 +235,7 @@ export function PlayClient() {
 
         const next = new Chess();
         if (game.pgn()) next.loadPgn(game.pgn());
+        else next.load(game.fen());
         const moved = next.move(parts);
         if (moved) {
           setGame(next);
@@ -251,6 +267,7 @@ export function PlayClient() {
     setFen(fresh.fen());
     setLastMove(null);
     setHintArrow([]);
+    setQueuedPremove(null);
     setManualOutcome(null);
     setBotThinking(false);
     setGameStarted(true);
@@ -263,36 +280,50 @@ export function PlayClient() {
     setSelectedBot(nextBot);
   };
 
-  const handlePlayerMove = (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => {
-    if (finalOutcome || botThinking) return false;
-    if (mode === 'bot' && game.turn() !== playerColor) return false;
+  const handlePlayerMove = useCallback(
+    (from: Square, to: Square, promotion?: Exclude<PieceSymbol, 'p' | 'k'>) => {
+      if (finalOutcome || botThinking) return false;
+      if (mode === 'bot' && game.turn() !== playerColor) return false;
 
-    const next = new Chess();
-    if (game.pgn()) next.loadPgn(game.pgn());
-    let moved: Move | null = null;
-    try {
-      moved = next.move({ from, to, promotion: promotion ?? 'q' });
-    } catch {
-      moved = null;
-    }
-    if (!moved) {
-      playChessSound('illegal', progress.soundEnabled);
-      return false;
-    }
+      const next = new Chess();
+      if (game.pgn()) next.loadPgn(game.pgn());
+      else next.load(game.fen());
+      let moved: Move | null = null;
+      try {
+        moved = next.move({ from, to, promotion: promotion ?? 'q' });
+      } catch {
+        moved = null;
+      }
+      if (!moved) {
+        playChessSound('illegal', progress.soundEnabled);
+        return false;
+      }
 
-    setGameStarted(true);
-    setGame(next);
-    setFen(next.fen());
-    setLastMove({ from: moved.from, to: moved.to });
-    setHintArrow([]);
-    playSoundForMove(moved, next);
+      setGameStarted(true);
+      setGame(next);
+      setFen(next.fen());
+      setLastMove({ from: moved.from, to: moved.to });
+      setHintArrow([]);
+      setQueuedPremove(null);
+      playSoundForMove(moved, next);
 
-    if (timeControl.incSec > 0) {
-      if (moved.color === 'w') setWhiteTime((t) => t + timeControl.incSec);
-      else setBlackTime((t) => t + timeControl.incSec);
-    }
-    return true;
-  };
+      if (timeControl.incSec > 0) {
+        if (moved.color === 'w') setWhiteTime((t) => t + timeControl.incSec);
+        else setBlackTime((t) => t + timeControl.incSec);
+      }
+      return true;
+    },
+    [finalOutcome, botThinking, mode, game, playerColor, progress.soundEnabled, playSoundForMove, timeControl.incSec],
+  );
+
+  // Auto-execute queued premove the instant Bot's turn completes
+  useEffect(() => {
+    if (!queuedPremove || mode !== 'bot' || finalOutcome || botThinking) return;
+    if (game.turn() !== playerColor) return;
+    const pm = queuedPremove;
+    setQueuedPremove(null);
+    handlePlayerMove(pm.from, pm.to, pm.promotion);
+  }, [queuedPremove, mode, finalOutcome, botThinking, game, playerColor, handlePlayerMove]);
 
   const handleUndo = () => {
     if (botThinking || historyVerbose.length === 0) return;
@@ -362,6 +393,25 @@ export function PlayClient() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            href="/editor"
+            className="cv-btn-secondary h-11 px-3 rounded-xl text-xs inline-flex items-center gap-1.5"
+            title="Tự xếp thế cờ để đấu Bot"
+          >
+            <PenSquare className="w-4 h-4" />
+            <span className="hidden sm:inline">Xếp cờ</span>
+          </Link>
+          <button
+            type="button"
+            onClick={toggleZen}
+            className={`h-11 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              zen ? 'cv-btn-primary' : 'cv-btn-secondary'
+            }`}
+            aria-label="Bật/tắt Chế độ Thiền (Zen)"
+          >
+            <Focus className="w-4 h-4" />
+            <span className="hidden sm:inline">Zen</span>
+          </button>
           <button
             type="button"
             onClick={() => updateBoardPrefs({ soundEnabled: !progress.soundEnabled })}
@@ -421,6 +471,10 @@ export function PlayClient() {
             showCoordinates={progress.showCoordinates}
             lastMove={lastMove}
             arrows={hintArrow}
+            premoveEnabled={mode === 'bot' && !finalOutcome}
+            premoveColor={playerColor}
+            queuedPremove={queuedPremove}
+            onQueuePremove={setQueuedPremove}
             onMove={handlePlayerMove}
           />
 

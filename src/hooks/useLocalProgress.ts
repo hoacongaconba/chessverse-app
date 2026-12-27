@@ -7,6 +7,7 @@ import {
   type LocalGameRecord,
   type LocalProgress,
 } from '@/lib/chess/progress-store';
+import { applySpacedRepetitionResult, type BlunderCardItem } from '@/lib/chess/blunder-vault';
 import type { BoardThemeKey } from '@/components/board/board-geometry';
 
 const STORAGE_KEY = 'chessverse_guest_progress_v1';
@@ -79,7 +80,7 @@ export function useLocalProgress() {
   );
 
   const updateBestScores = useCallback(
-    (patch: { puzzleRushBest?: number; coordBest?: number }) => {
+    (patch: { puzzleRushBest?: number; coordBest?: number; memoryBest?: number; blindfoldWins?: number }) => {
       updateProgress((prev) => mergeGuestProgress(prev, patch));
     },
     [updateProgress],
@@ -102,6 +103,36 @@ export function useLocalProgress() {
     [updateProgress],
   );
 
+  const saveBlunderCards = useCallback(
+    (cards: BlunderCardItem[]) => {
+      if (cards.length === 0) return;
+      updateProgress((prev) => mergeGuestProgress(prev, { blunderCards: cards }));
+    },
+    [updateProgress],
+  );
+
+  const reviewBlunderCard = useCallback(
+    (cardId: string, solvedCleanly: boolean) => {
+      updateProgress((prev) => ({
+        ...prev,
+        blunderCards: prev.blunderCards.map((c) =>
+          c.id === cardId ? applySpacedRepetitionResult(c, solvedCleanly) : c,
+        ),
+      }));
+    },
+    [updateProgress],
+  );
+
+  const removeBlunderCard = useCallback(
+    (cardId: string) => {
+      updateProgress((prev) => ({
+        ...prev,
+        blunderCards: prev.blunderCards.filter((c) => c.id !== cardId),
+      }));
+    },
+    [updateProgress],
+  );
+
   return {
     progress,
     hydrated,
@@ -111,5 +142,8 @@ export function useLocalProgress() {
     updateBestScores,
     updateBoardPrefs,
     removeGame,
+    saveBlunderCards,
+    reviewBlunderCard,
+    removeBlunderCard,
   };
 }

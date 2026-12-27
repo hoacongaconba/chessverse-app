@@ -41,17 +41,20 @@ test.describe('ChessVerse End-to-End Verification', () => {
 
     // Learn + complete interactive Castling lesson + verify empty Coordinate Trainer
     await page.goto('/learn');
-    await expect(page.getByRole('heading', { name: /Học Cờ Tương Tác/i })).toBeVisible();
-    await page.locator('[data-square="e1"]').click();
-    await page.locator('[data-square="g1"]').click();
-    await expect(page.getByText(/Hoàn thành bài học/i)).toBeVisible();
+    const learnMain = page.locator('main');
+    await expect(learnMain.getByRole('heading', { name: /Học Cờ Tương Tác/i })).toBeVisible();
+    await learnMain.locator('[data-square="e1"]').click();
+    await learnMain.locator('[data-square="g1"]').click();
+    await expect(page.getByText(/Hoàn thành bài học/i).first()).toBeVisible();
 
-    await page.getByRole('button', { name: /Luyện đọc tọa độ/i }).click();
-    await expect(page.locator('[data-square="e1"] svg')).toHaveCount(0);
+    await learnMain.getByRole('button', { name: /Luyện đọc tọa độ/i }).click();
+    await expect(learnMain.locator('[data-square="e1"] svg')).toHaveCount(0);
 
-    // Analysis + invalid FEN safety check
+    // Analysis + invalid FEN safety check + Threat Radar toggle
     await page.goto('/analysis');
-    await expect(page.getByRole('heading', { name: /Bàn Cờ Phân Tích Stockfish/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Bàn Cờ Phân Tích/i })).toBeVisible();
+    await page.getByRole('button', { name: /Radar Đe Dọa/i }).click();
+    await expect(page.getByText(/Radar Mối Đe Dọa & Kiểm Soát Ô/i)).toBeVisible();
     await page.locator('#cv-fen-input').fill('invalid-fen-123');
     await page.getByRole('button', { name: 'Nạp FEN' }).click();
     await expect(page.getByRole('alert').filter({ hasText: /FEN không hợp lệ/i })).toBeVisible();
@@ -92,16 +95,38 @@ test.describe('ChessVerse End-to-End Verification', () => {
 
     // Online PvP Room creation
     await page.goto('/rooms');
-    await expect(page.getByRole('heading', { name: /Phòng Đấu PvP Online/i })).toBeVisible();
-    await page.locator('#room-player-name').fill('Kỳ thủ E2E');
-    await page.getByRole('button', { name: /Tạo phòng & Lấy link mời/i }).click();
+    const roomsMain = page.locator('main');
+    await expect(roomsMain.getByRole('heading', { name: /Phòng Đấu PvP Online/i })).toBeVisible();
+    await roomsMain.locator('#room-player-name').fill('Kỳ thủ E2E');
+    await roomsMain.getByRole('button', { name: /Tạo phòng & Lấy link mời/i }).click();
     await expect(page).toHaveURL(/\/rooms\/[A-Z0-9]{6}/);
-    await expect(page.getByRole('button', { name: /Sao chép link mời/i })).toBeVisible();
+    await expect(page.locator('main').getByRole('button', { name: /Sao chép link mời/i })).toBeVisible();
 
     // Swiss Tournament creation & Round 1 pairing
     await page.goto('/tournaments');
     await expect(page.getByRole('heading', { name: /Quản Lý & Thi Đấu Giải Swiss/i })).toBeVisible();
     await page.getByRole('button', { name: /Khởi tạo Giải Đấu Swiss/i }).click();
     await expect(page.getByText(/Lịch thi đấu Vòng 1/i)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('v3.0 Phase 1 pages (/vault, /editor, /arena) render cleanly with zero uncaught errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/editor');
+    const editorMain = page.locator('main');
+    await expect(editorMain.getByRole('heading', { name: /Bàn Xếp Quân Tự Do/i })).toBeVisible();
+    await expect(editorMain.getByText(/Thế cờ hợp lệ 100%/i)).toBeVisible();
+
+    await page.goto('/vault');
+    await expect(page.locator('main').getByRole('heading', { name: /Sổ Sai Lầm Cá Nhân/i })).toBeVisible();
+
+    await page.goto('/arena');
+    const arenaMain = page.locator('main');
+    await expect(arenaMain.getByRole('heading', { name: /Đấu Trường Cờ Mù & Trí Nhớ/i })).toBeVisible();
+    await arenaMain.getByRole('button', { name: /Chơi Cờ Mù/i }).click();
+    await expect(arenaMain.getByText(/Thiết lập Cờ Mù/i)).toBeVisible();
+
+    expect(errors).toEqual([]);
   });
 });
