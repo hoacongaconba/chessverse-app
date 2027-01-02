@@ -8,6 +8,7 @@ import { GET as startOAuth } from '@/app/api/auth/oauth/[provider]/route';
 import {
   buildAuthorizeUrl,
   createPkcePair,
+  getAppOrigin,
   signOAuthStateCookie,
   verifyOAuthStateCookie,
 } from '@/lib/server/oauth';
@@ -110,5 +111,20 @@ describe('OWASP Auth, Session Security & Account Guardrails', () => {
     const badReq = new NextRequest('https://chessverse-app.vercel.app/api/auth/oauth/unknown');
     const badRes = await startOAuth(badReq, { params: Promise.resolve({ provider: 'unknown' }) });
     expect(badRes.status).toBe(400);
+
+    // Regression: never emit localhost redirect_uri for public Vercel host even if NEXT_PUBLIC_APP_URL=http://localhost:3000
+    const prevUrl = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000';
+    try {
+      const prodReq = new NextRequest('https://chessverse-app.vercel.app/api/auth/oauth/github', {
+        headers: {
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'chessverse-app.vercel.app',
+        },
+      });
+      expect(getAppOrigin(prodReq)).toBe('https://chessverse-app.vercel.app');
+    } finally {
+      process.env.NEXT_PUBLIC_APP_URL = prevUrl;
+    }
   });
 });

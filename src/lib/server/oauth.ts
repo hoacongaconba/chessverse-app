@@ -141,13 +141,37 @@ export function clearOAuthStateCookie(response: NextResponse): void {
 }
 
 export function getAppOrigin(request: NextRequest): string {
+  const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+  const host = rawHost.split(',')[0]?.trim();
+  const rawProto = request.headers.get('x-forwarded-proto') || '';
+  const proto = rawProto.split(',')[0]?.trim() || (host.includes('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+
+  // Always trust the real public request host (Vercel prod/preview/custom domain)
+  if (host && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
+    return `${proto}://${host}`;
+  }
+
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
   if (configured && /^https?:\/\//i.test(configured)) {
-    return configured.replace(/\/$/, '');
+    const clean = configured.replace(/\/$/, '');
+    if (process.env.NODE_ENV !== 'production' || (!clean.includes('localhost') && !clean.includes('127.0.0.1'))) {
+      return clean;
+    }
   }
-  const proto = request.headers.get('x-forwarded-proto') || 'http';
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
-  return `${proto}://${host}`;
+
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`;
+  }
+
+  if (host) {
+    return `${proto}://${host}`;
+  }
+
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return 'http://localhost:3000';
+  }
 }
 
 export function buildAuthorizeUrl(
